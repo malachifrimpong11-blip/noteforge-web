@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { Storage } from '../../storage';
 import { testStorage } from '../../test/helpers';
@@ -146,14 +146,82 @@ describe('Library', () => {
     expect(screen.getByRole('heading', { name: 'Parent' })).toBeTruthy();
   });
 
-  it('rejects a file that is not a PDF without creating anything', async () => {
+  it('rejects files it cannot open, with a helpful message, and creates nothing', async () => {
     const user = userEvent.setup({ applyAccept: false });
     render(<App storage={storage} />);
     await screen.findByText('Your library is empty');
-    const input = screen.getByLabelText('PDF file to import');
+    const input = screen.getByLabelText('Files to upload');
     await user.upload(input, new File(['just some text'], 'notes.pdf', { type: 'application/pdf' }));
-    expect(await screen.findByText('That file isn’t a PDF.')).toBeTruthy();
+    expect(await screen.findByText('“notes.pdf” isn’t a PDF.')).toBeTruthy();
+    await user.upload(input, new File(['x'], 'Essay.docx'));
+    expect(await screen.findByText(/is a Word file/)).toBeTruthy();
     expect(await storage.documents.listAll()).toEqual([]);
+  });
+
+  it('uploads an image and opens it, ready to write on', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1600, height: 1200, close() {} }));
+    try {
+      const user = userEvent.setup();
+      render(<App storage={storage} />);
+      await screen.findByText('Your library is empty');
+      await user.upload(screen.getByLabelText('Files to upload'), new File([new Uint8Array(10)], 'Board photo.png', { type: 'image/png' }));
+      expect(await screen.findByRole('heading', { name: 'Board photo' })).toBeTruthy();
+      const [doc] = await storage.documents.listAll();
+      expect(doc?.kind).toBe('image');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uploads several dropped files into the open folder', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 800, height: 600, close() {} }));
+    try {
+      const folder = await storage.folders.create({ name: 'Biology' });
+      window.history.replaceState(null, '', `#/folder/${folder.id}`);
+      render(<App storage={storage} />);
+      await screen.findByText('This folder is empty');
+      const files = [
+        new File([new Uint8Array(4)], 'a.jpg', { type: 'image/jpeg' }),
+        new File([new Uint8Array(4)], 'b.png', { type: 'image/png' }),
+      ];
+      const main = document.querySelector('.library__main')!;
+      const dataTransfer = { types: ['Files'], files, dropEffect: 'none' };
+      fireEvent.dragEnter(main, { dataTransfer });
+      expect(await screen.findByText('Drop PDFs or images to upload')).toBeTruthy();
+      fireEvent.drop(main, { dataTransfer });
+      await waitFor(async () => expect(await storage.documents.listInFolder(folder.id)).toHaveLength(2));
+      expect(await screen.findByText('Uploaded 2 of 2 files')).toBeTruthy();
+      expect(screen.queryByText('Drop PDFs or images to upload')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lists uploaded files, wherever they are filed, in the Files section', async () => {
+    const folder = await storage.folders.create({ name: 'Slides' });
+    await storage.documents.createNotebook({ title: 'Handwritten' });
+    await storage.files.createDocument(
+      { kind: 'image', fileName: 'Diagram.png', mimeType: 'image/png', data: new ArrayBuffer(2), pixelWidth: 10, pixelHeight: 10 },
+      { folderId: folder.id },
+    );
+    window.history.replaceState(null, '', '#/files');
+    const user = userEvent.setup();
+    render(<App storage={storage} />);
+    expect(await screen.findByRole('heading', { name: 'Files' })).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Library items' });
+    expect(await within(list).findByText('Diagram')).toBeTruthy();
+    expect(within(items()).queryByText('Handwritten')).toBeNull();
+
+    // Uploaded documents offer their original file back.
+    await user.click(screen.getByRole('button', { name: 'More actions for Diagram' }));
+    expect(screen.getByRole('menuitem', { name: 'Download original' })).toBeTruthy();
+  });
+
+  it('shows an upload prompt when there are no files yet', async () => {
+    window.history.replaceState(null, '', '#/files');
+    render(<App storage={storage} />);
+    expect(await screen.findByText('No files yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Upload files' })).toBeTruthy();
   });
 
   it('opens the item menu on long-press or right-click, without opening the item', async () => {

@@ -29,8 +29,16 @@ export interface Folder {
   updatedAt: EpochMs;
 }
 
-/** A notebook is a hand-made document; a pdf document is backed by an imported PDF. */
-export type DocumentKind = 'notebook' | 'pdf';
+/**
+ * A notebook is a hand-made document. `pdf` and `image` documents were created
+ * by uploading a file; their pages show the file and take ink on top.
+ */
+export type DocumentKind = 'notebook' | 'pdf' | 'image';
+
+/** Documents made from uploaded files (shown in the Library's Files section). */
+export function isFileDocument(kind: DocumentKind): boolean {
+  return kind !== 'notebook';
+}
 
 /** Paged = discrete sheets with gaps; continuous = one long vertical scroll. */
 export type LayoutMode = 'paged' | 'continuous';
@@ -69,7 +77,8 @@ export interface NoteDocument {
 
 export type PageBackground =
   | { kind: 'template'; template: PageTemplate }
-  | { kind: 'pdf'; pdfId: Id; pdfPageIndex: number };
+  | { kind: 'pdf'; pdfId: Id; pdfPageIndex: number }
+  | { kind: 'image'; imageId: Id };
 
 export interface Page {
   id: Id;
@@ -153,6 +162,19 @@ export interface PdfAsset {
   fileName: string;
   sizeBytes: number;
   pageCount: number;
+  createdAt: EpochMs;
+}
+
+/** An uploaded image (photo, scan, screenshot); bytes live in `imageData`. */
+export interface ImageAsset {
+  id: Id;
+  documentId: Id;
+  fileName: string;
+  mimeType: string;
+  /** Pixel size of the original. */
+  pixelWidth: number;
+  pixelHeight: number;
+  sizeBytes: number;
   createdAt: EpochMs;
 }
 

@@ -4,6 +4,8 @@ import { DEFAULT_PAPER, pageDimensions } from '../models/paper';
 import type {
   AudioClip,
   Id,
+  ImageAsset,
+  PageBackground,
   LayoutMode,
   NoteDocument,
   Page,
@@ -13,7 +15,8 @@ import type {
 } from '../models/types';
 import type { StrokeRecord } from '../models/strokeCodec';
 import { allTables, cleanName, deleteDocumentsCascade, must, type RepoContext } from './context';
-import { guard, InvalidOperationError } from './errors';
+import { guard } from './errors';
+import { FilesRepo } from './files';
 
 export interface CreateNotebookInput {
   title?: string;
@@ -126,53 +129,14 @@ export class DocumentRepo {
    * the PDF's own point coordinates.
    */
   importPdf(input: ImportPdfInput): Promise<NoteDocument> {
-    const { db } = this.ctx;
-    return guard(() =>
-      db.transaction('rw', [db.folders, db.documents, db.pages, db.pdfs, db.pdfData], async () => {
-        if (input.pages.length === 0) throw new InvalidOperationError('This PDF has no pages');
-        const folderId = input.folderId ?? null;
-        if (folderId !== null) must(await db.folders.get(folderId), 'Folder', folderId);
-        const t = this.ctx.now();
-        const docId = newId();
-        const pdf: PdfAsset = {
-          id: newId(),
-          documentId: docId,
-          fileName: input.fileName,
-          sizeBytes: input.data.byteLength,
-          pageCount: input.pages.length,
-          createdAt: t,
-        };
-        const pages: Page[] = input.pages.map((size, i) => ({
-          id: newId(),
-          documentId: docId,
-          width: size.width,
-          height: size.height,
-          background: { kind: 'pdf', pdfId: pdf.id, pdfPageIndex: i },
-          createdAt: t,
-          updatedAt: t,
-        }));
-        const first = input.pages[0]!;
-        const doc: NoteDocument = {
-          id: docId,
-          title: cleanName(input.title || input.fileName.replace(/\.pdf$/i, '') || 'Imported PDF', 'Document'),
-          kind: 'pdf',
-          folderId,
-          layout: 'continuous',
-          paper: { size: 'letter', orientation: first.width > first.height ? 'landscape' : 'portrait' },
-          defaultTemplate: 'blank',
-          pageIds: pages.map((p) => p.id),
-          tags: normalizeTags(input.tags ?? []),
-          coverColor: COVER_COLORS[1],
-          createdAt: t,
-          updatedAt: t,
-          lastOpenedAt: null,
-        };
-        await db.documents.add(doc);
-        await db.pdfs.add(pdf);
-        await db.pdfData.add({ pdfId: pdf.id, data: input.data });
-        await db.pages.bulkAdd(pages);
-        return doc;
-      }),
+    const opts = {
+      folderId: input.folderId ?? null,
+      ...(input.title ? { title: input.title } : {}),
+      ...(input.tags ? { tags: input.tags } : {}),
+    };
+    return new FilesRepo(this.ctx).createDocument(
+      { kind: 'pdf', fileName: input.fileName, data: input.data, pages: input.pages },
+      opts,
     );
   }
 
@@ -238,15 +202,28 @@ export class DocumentRepo {
           if (data) await db.pdfData.add({ pdfId: copy.id, data: data.data.slice(0) });
         }
 
+        const imageMap = new Map<Id, Id>();
+        const images = await db.images.where('documentId').equals(id).toArray();
+        for (const image of images) {
+          const copy: ImageAsset = { ...image, id: newId(), documentId: docId, createdAt: t };
+          imageMap.set(image.id, copy.id);
+          const data = await db.imageData.get(image.id);
+          await db.images.add(copy);
+          if (data) await db.imageData.add({ imageId: copy.id, data: data.data.slice(0) });
+        }
+
         const pageMap = new Map<Id, Id>();
         const pages = await db.pages.where('documentId').equals(id).toArray();
         const pageCopies: Page[] = pages.map((p) => {
           const copyId = newId();
           pageMap.set(p.id, copyId);
-          const background =
-            p.background.kind === 'pdf'
-              ? { ...p.background, pdfId: pdfMap.get(p.background.pdfId) ?? p.background.pdfId }
-              : p.background;
+          const bg = p.background;
+          const background: PageBackground =
+            bg.kind === 'pdf'
+              ? { ...bg, pdfId: pdfMap.get(bg.pdfId) ?? bg.pdfId }
+              : bg.kind === 'image'
+                ? { ...bg, imageId: imageMap.get(bg.imageId) ?? bg.imageId }
+                : bg;
           return { ...p, id: copyId, documentId: docId, background, createdAt: t, updatedAt: t };
         });
 

@@ -62,6 +62,7 @@ src/
   features/canvas/    Ink engine (framework-free): camera, renderer, tools, undo
   features/audio/     Recorder, player, stroke/audio sync, recording + playback bars
   features/pdf/       pdf.js import + page bitmaps, pdf-lib export, PNG export
+  features/files/     Upload preparation (type detection, image decoding), image cache
   sw/                 Service worker and its (tested) routing/precache logic
   test/               Vitest setup and fixtures
   styles/             Global CSS (iPad tap targets, safe areas)
@@ -121,12 +122,28 @@ being drawn, lasso, selection, eraser cursor). It redraws only when something ch
 - Errors are explained instead of failing silently: insecure origin (needs https),
   no `MediaRecorder`, permission denied (with iPad Settings path), no mic, mic busy.
 
+## Your files
+
+- **Upload** (Library › Upload, or drag files onto the library from the Files app or
+  Finder): PDFs and images (JPEG, PNG, HEIC, WebP, GIF, AVIF), several at once. Each
+  becomes a document you can write on; they're all listed under **Files** in the sidebar,
+  wherever they're filed. A single upload opens straight away.
+- **Take notes on them:** write, highlight and erase right on the file; add lined note
+  pages between file pages (**+ › Note page after this one**, or the page strip menu); and
+  record audio while you annotate, exactly as in a notebook.
+- **Add files to a notebook:** **+ › PDF or image after this page…** inserts a file's pages
+  into any notebook (handouts, slides, a photo of the board).
+- **Download original** (document menu or Export menu) gives back the file you uploaded.
+- Images become pages with their longer side as long as A4, so pen widths feel the same
+  everywhere; they're decoded once (EXIF rotation applied, max 4096 px) and cached.
+- Unsupported files get a specific hint (e.g. Word/PowerPoint/Keynote: export as PDF first).
+
 ## PDF notes
 
-- **Import** (Library › Import PDF): checks the `%PDF-` header and a 200 MB limit, reads
-  page sizes with pdf.js, then stores the original bytes once and creates one page per PDF
-  page, sized in the PDF's own points (rotation applied). Password-protected and damaged
-  files are rejected with a clear message.
+- **Import:** checks the `%PDF-` header and a 200 MB limit, reads page sizes with pdf.js,
+  then stores the original bytes once and creates one page per PDF page, sized in the
+  PDF's own points (rotation applied). Password-protected and damaged files are rejected
+  with a clear message.
 - **Annotating:** pdf.js renders each page to a bitmap that's drawn under the ink. The
   bitmap's resolution follows zoom (snapped to steps, at most ~16 MP per page, ~48 MP
   cached in total, least-recently-used dropped), so text stays sharp while ink, stored
@@ -159,6 +176,7 @@ device pixel ratio are applied only when drawing, so strokes stay locked to the 
 | `audioClips` | `id`      | MIME type, duration, size; bytes live in `audioData`                 |
 | `audioData`  | `clipId`  | `ArrayBuffer` (not Blob, to avoid WebKit IndexedDB Blob bugs)        |
 | `pdfs`       | `id`      | Imported PDF metadata; bytes live in `pdfData`                       |
+| `images`     | `id`      | Uploaded image metadata (name, type, pixel size); bytes in `imageData` (schema v3) |
 | `settings`   | `key`     | Pen-only mode, tool presets, library view                            |
 | `audioChunks`| `++id`    | One-second backup pieces of an in-progress recording (schema v2)     |
 

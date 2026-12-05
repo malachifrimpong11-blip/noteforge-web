@@ -4,6 +4,7 @@ import type { Id } from '../models/types';
 export type LibrarySection =
   | { kind: 'folder'; folderId: Id | null }
   | { kind: 'recents' }
+  | { kind: 'files' }
   | { kind: 'tag'; tag: string };
 
 export type Route = { name: 'library'; section: LibrarySection } | { name: 'document'; id: Id };
@@ -17,6 +18,7 @@ export function parseHash(hash: string): Route {
   if (head === 'doc' && arg) return { name: 'document', id: arg };
   if (head === 'folder' && arg) return { name: 'library', section: { kind: 'folder', folderId: arg } };
   if (head === 'recents') return { name: 'library', section: { kind: 'recents' } };
+  if (head === 'files') return { name: 'library', section: { kind: 'files' } };
   if (head === 'tag' && arg) return { name: 'library', section: { kind: 'tag', tag: arg } };
   return HOME;
 }
@@ -29,6 +31,8 @@ export function routeToHash(route: Route): string {
       return s.folderId === null ? '#/' : `#/folder/${encodeURIComponent(s.folderId)}`;
     case 'recents':
       return '#/recents';
+    case 'files':
+      return '#/files';
     case 'tag':
       return `#/tag/${encodeURIComponent(s.tag)}`;
   }

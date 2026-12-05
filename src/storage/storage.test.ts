@@ -217,6 +217,81 @@ describe('PDF import', () => {
   });
 });
 
+describe('uploaded files', () => {
+  const image = (name = 'board.jpg') => ({
+    kind: 'image' as const,
+    fileName: name,
+    mimeType: 'image/jpeg',
+    data: new Uint8Array([7, 7, 7]).buffer,
+    pixelWidth: 4000,
+    pixelHeight: 3000,
+  });
+  const pdf = (pages = 2) => ({
+    kind: 'pdf' as const,
+    fileName: 'slides.pdf',
+    data: new TextEncoder().encode('%PDF-1.7').buffer,
+    pages: Array.from({ length: pages }, () => ({ width: 612, height: 792 })),
+  });
+
+  it('creates an image document: one page sized from the photo, lined paper for added note pages', async () => {
+    const doc = await s.files.createDocument(image('Whiteboard.JPG'));
+    expect(doc).toMatchObject({ kind: 'image', title: 'Whiteboard', defaultTemplate: 'lined', layout: 'paged' });
+    expect(doc.paper.orientation).toBe('landscape');
+    const [page] = await s.pages.listForDocument(doc.id);
+    expect(page!.width).toBe(842);
+    expect(page!.height).toBe(631.5);
+    expect(page!.background.kind).toBe('image');
+    const imageId = page!.background.kind === 'image' ? page!.background.imageId : '';
+    expect((await s.files.getImage(imageId)).pixelWidth).toBe(4000);
+    expect(new Uint8Array(await (await s.files.getImageBlob(imageId)).arrayBuffer())).toEqual(new Uint8Array([7, 7, 7]));
+
+    // Notes alongside the file: an added page is lined paper at the document's paper size.
+    const note = await s.pages.add(doc.id, { afterPageId: page!.id });
+    expect(note.background).toEqual({ kind: 'template', template: 'lined' });
+  });
+
+  it('inserts a file’s pages into an existing notebook, in order, after a given page', async () => {
+    const doc = await s.documents.createNotebook({ title: 'Lecture' });
+    const first = doc.pageIds[0]!;
+    const last = (await s.pages.add(doc.id)).id;
+    const inserted = await s.files.insertPages(doc.id, pdf(2), first);
+    const photo = await s.files.insertPages(doc.id, image());
+    const order = (await s.documents.get(doc.id)).pageIds;
+    expect(order).toEqual([first, inserted[0]!.id, inserted[1]!.id, last, photo[0]!.id]);
+    expect((await s.documents.get(doc.id)).kind).toBe('notebook');
+    expect((await s.files.listForDocument(doc.id)).map((f) => [f.kind, f.fileName])).toEqual([
+      ['pdf', 'slides.pdf'],
+      ['image', 'board.jpg'],
+    ]);
+  });
+
+  it('returns originals for download', async () => {
+    const doc = await s.files.createDocument(image('scan.jpg'));
+    const [file] = await s.files.listForDocument(doc.id);
+    const original = await s.files.getOriginal(file!.kind, file!.id);
+    expect(original.fileName).toBe('scan.jpg');
+    expect(original.blob.type).toBe('image/jpeg');
+    const pdfDoc = await s.files.createDocument(pdf(1));
+    const [pdfFile] = await s.files.listForDocument(pdfDoc.id);
+    expect((await s.files.getOriginal('pdf', pdfFile!.id)).blob.type).toBe('application/pdf');
+  });
+
+  it('duplicates image pages with their own copy of the image, and deletes images with the document', async () => {
+    const doc = await s.files.createDocument(image());
+    const copy = await s.documents.duplicate(doc.id);
+    const [orig] = await s.pages.listForDocument(doc.id);
+    const [dup] = await s.pages.listForDocument(copy.id);
+    const idOf = (p: typeof orig) => (p!.background.kind === 'image' ? p!.background.imageId : '');
+    expect(idOf(dup)).not.toBe(idOf(orig));
+    expect((await s.files.getImage(idOf(dup))).documentId).toBe(copy.id);
+
+    await s.documents.delete(doc.id);
+    await s.documents.delete(copy.id);
+    expect(await s.db.images.count()).toBe(0);
+    expect(await s.db.imageData.count()).toBe(0);
+  });
+});
+
 describe('pages', () => {
   it('adds pages at the end or after a given page, using the default template', async () => {
     const doc = await s.documents.createNotebook({ template: 'dot-grid' });

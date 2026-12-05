@@ -77,9 +77,9 @@ function DocumentItem({ doc, view, now, onOpenDocument, onDocumentMenu }: ItemCo
             style={{ ['--cover' as string]: doc.coverColor }}
           >
             <span className="cover__spine" />
-            {doc.kind === 'pdf' && (
-              <span className="cover__badge">
-                <Icon name="pdf" size={16} />
+            {doc.kind !== 'notebook' && (
+              <span className={`cover__badge cover__badge--${doc.kind}`} title={doc.kind === 'pdf' ? 'PDF' : 'Image'}>
+                <Icon name={doc.kind === 'pdf' ? 'pdf' : 'image'} size={16} />
               </span>
             )}
           </span>

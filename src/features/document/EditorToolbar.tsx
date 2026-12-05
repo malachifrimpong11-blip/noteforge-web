@@ -24,6 +24,8 @@ interface TopBarProps {
   onRecord: () => void;
   onToggleRecordings: () => void;
   onExport: (anchor: HTMLElement) => void;
+  /** Opens the Add menu (note page, PDF or image). */
+  onAdd: (anchor: HTMLElement) => void;
 }
 
 export function EditorTopBar(p: TopBarProps) {
@@ -95,6 +97,9 @@ export function EditorTopBar(p: TopBarProps) {
           onClick={p.onToggleLayout}
         >
           <Icon name={p.layout === 'paged' ? 'layout-paged' : 'layout-scroll'} />
+        </button>
+        <button type="button" className="icon-btn" aria-label="Add page or file" title="Add" onClick={(e) => p.onAdd(e.currentTarget)}>
+          <Icon name="plus" />
         </button>
         <button type="button" className="icon-btn" aria-label="Export" title="Export" onClick={(e) => p.onExport(e.currentTarget)}>
           <Icon name="export" />

@@ -31,6 +31,9 @@ export async function deleteDocumentsCascade(db: NoteForgeDB, documentIds: Id[])
   await db.audioClips.bulkDelete(clipIds);
   await db.pdfData.bulkDelete(pdfIds);
   await db.pdfs.bulkDelete(pdfIds);
+  const imageIds = await db.images.where('documentId').anyOf(documentIds).primaryKeys();
+  await db.imageData.bulkDelete(imageIds);
+  await db.images.bulkDelete(imageIds);
   await db.documents.bulkDelete(documentIds);
 }
 
@@ -46,5 +49,7 @@ export function allTables(db: NoteForgeDB) {
     db.pdfs,
     db.pdfData,
     db.audioChunks,
+    db.images,
+    db.imageData,
   ];
 }

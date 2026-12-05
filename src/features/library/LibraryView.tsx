@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { LibrarySection } from '../../app/router';
 import { useSettings, useStorage } from '../../app/StorageContext';
 import { useToast } from '../../app/toasts';
@@ -9,7 +9,8 @@ import type { CreateNotebookInput } from '../../storage';
 import { ActionMenu, type MenuAction } from '../../ui/ActionMenu';
 import { ConfirmDialog, PromptDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
-import { readPdfInfo } from '../pdf/importPdf';
+import { prepareFile, UPLOAD_ACCEPT } from '../files/prepareFile';
+import { downloadBlob } from '../pdf/download';
 import { ItemCollection } from './ItemCollection';
 import { MoveDialog } from './MoveDialog';
 import { NewNotebookDialog } from './NewNotebookDialog';
@@ -50,7 +51,7 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
   const storage = useStorage();
   const { run, show } = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [importing, setImporting] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [settings, updateSettings] = useSettings();
   const folders = useLiveQuery(() => storage.folders.listAll(), [storage]);
   const documents = useLiveQuery(() => storage.documents.listAll(), [storage]);
@@ -102,31 +103,78 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
     if (ok && id) onOpenDocument(id);
   };
 
-  const importPdf = async (file: File) => {
-    setImporting(true);
-    show(`Importing “${file.name}”…`);
-    let id: Id | null = null;
-    const ok = await run(async () => {
-      const data = await file.arrayBuffer();
-      const info = await readPdfInfo(data);
-      const doc = await storage.documents.importPdf({
-        fileName: file.name,
-        data,
-        pages: info.pages,
-        folderId: currentFolderId,
-        tags: section.kind === 'tag' ? [section.tag] : [],
-      });
-      id = doc.id;
-    });
-    setImporting(false);
-    if (ok && id) onOpenDocument(id);
+  /**
+   * Uploads files (PDFs and images) as new documents in the current folder.
+   * Each file is checked on its own, so one bad file doesn't stop the rest.
+   * A single upload opens straight away, ready to write on.
+   */
+  const uploadFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setUploading(true);
+    show(files.length === 1 ? `Uploading “${files[0]!.name}”…` : `Uploading ${files.length} files…`);
+    const created: Id[] = [];
+    for (const file of files) {
+      try {
+        const prepared = await prepareFile(file);
+        const doc = await storage.files.createDocument(prepared, {
+          folderId: currentFolderId,
+          tags: section.kind === 'tag' ? [section.tag] : [],
+        });
+        created.push(doc.id);
+      } catch (e) {
+        show(e instanceof Error ? e.message : String(e), 'error');
+      }
+    }
+    setUploading(false);
+    if (files.length === 1 && created[0]) onOpenDocument(created[0]);
+    else if (created.length) show(`Uploaded ${created.length} of ${files.length} files`);
   };
+
+  // Drag and drop from the Files app (iPadOS) or Finder.
+  const [dropping, setDropping] = useState(false);
+  const dragDepth = useRef(0);
+  const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
+  const dropHandlers = {
+    onDragEnter: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current++;
+      setDropping(true);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDropping(false);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDropping(false);
+      void uploadFiles([...e.dataTransfer.files]);
+    },
+  };
+
+  const downloadOriginal = (doc: NoteDocument) =>
+    void run(async () => {
+      const [file] = await storage.files.listForDocument(doc.id);
+      if (!file) throw new Error('No original file is stored for this document.');
+      const original = await storage.files.getOriginal(file.kind, file.id);
+      downloadBlob(original.blob, original.fileName);
+    });
 
   const documentActions = (doc: NoteDocument): MenuAction[] => [
     { label: 'Open', icon: 'open', onSelect: () => onOpenDocument(doc.id) },
     { label: 'Rename', icon: 'edit', onSelect: () => setDialog({ kind: 'rename-document', doc }) },
     { label: 'Tags', icon: 'tag', onSelect: () => setDialog({ kind: 'tags', doc }) },
     { label: 'Move', icon: 'move', onSelect: () => setDialog({ kind: 'move-document', doc }) },
+    ...(doc.kind !== 'notebook'
+      ? [{ label: 'Download original', icon: 'import' as const, onSelect: () => downloadOriginal(doc) }]
+      : []),
     {
       label: 'Duplicate',
       icon: 'copy',
@@ -172,7 +220,13 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
         </>
       )}
 
-      <main className="library__main">
+      <main className="library__main" {...dropHandlers}>
+        {dropping && (
+          <div className="drop-overlay" aria-hidden="true">
+            <Icon name="upload" size={40} />
+            <span>Drop PDFs or images to upload</span>
+          </div>
+        )}
         <header className="toolbar">
           <button
             type="button"
@@ -232,22 +286,24 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
           <button
             type="button"
             className="btn btn--ghost btn--icon"
-            disabled={importing}
+            disabled={uploading}
+            title="Upload PDFs or images to write on"
             onClick={() => fileInput.current?.click()}
           >
-            <Icon name="import" size={20} />
-            <span className="btn__label">Import PDF</span>
+            <Icon name="upload" size={20} />
+            <span className="btn__label">Upload</span>
           </button>
           <input
             ref={fileInput}
             type="file"
-            accept="application/pdf,.pdf"
+            accept={UPLOAD_ACCEPT}
+            multiple
             hidden
-            aria-label="PDF file to import"
+            aria-label="Files to upload"
             onChange={(e) => {
-              const file = e.target.files?.[0];
+              const files = [...(e.target.files ?? [])];
               e.target.value = ''; // allow picking the same file again
-              if (file) void importPdf(file);
+              void uploadFiles(files);
             }}
           />
           <button type="button" className="btn btn--icon" onClick={() => setDialog({ kind: 'new-notebook' })}>
@@ -264,7 +320,10 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
               action={{ label: 'Back to Library', onClick: () => navigate({ kind: 'folder', folderId: null }) }}
             />
           ) : isEmpty ? (
-            <EmptyState {...emptyCopy(section, query)} action={emptyAction(section, query, () => setDialog({ kind: 'new-notebook' }))} />
+            <EmptyState
+              {...emptyCopy(section, query)}
+              action={emptyAction(section, query, () => setDialog({ kind: 'new-notebook' }), () => fileInput.current?.click())}
+            />
           ) : (
             <ItemCollection
               view={view}
@@ -408,11 +467,17 @@ function emptyCopy(section: LibrarySection, query: string): { title: string; mes
       return { title: 'Nothing opened yet', message: 'Notebooks you open will show up here.' };
     case 'tag':
       return { title: 'No notebooks with this tag', message: 'Add tags from a notebook’s ••• menu.' };
+    case 'files':
+      return {
+        title: 'No files yet',
+        message: 'Upload PDFs, slides saved as PDF, scans or photos, then write and highlight right on them. You can also drag files here.',
+      };
   }
 }
 
-function emptyAction(section: LibrarySection, query: string, onNew: () => void) {
+function emptyAction(section: LibrarySection, query: string, onNew: () => void, onUpload: () => void) {
   if (query.trim() || section.kind === 'recents') return undefined;
+  if (section.kind === 'files') return { label: 'Upload files', onClick: onUpload };
   return { label: 'New notebook', onClick: onNew };
 }
 

@@ -1,5 +1,5 @@
 import { Dexie, type Table } from 'dexie';
-import type { AppSettings, AudioClip, Folder, Id, NoteDocument, Page, PdfAsset } from '../models/types';
+import type { AppSettings, AudioClip, Folder, Id, ImageAsset, NoteDocument, Page, PdfAsset } from '../models/types';
 import type { StrokeRecord } from '../models/strokeCodec';
 
 /** Raw audio bytes, kept apart from `AudioClip` so listing clips never loads audio. */
@@ -32,6 +32,11 @@ export interface AudioChunkRecord {
   createdAt: number;
 }
 
+export interface ImageDataRecord {
+  imageId: Id;
+  data: ArrayBuffer;
+}
+
 export interface SettingsRecord {
   key: 'app';
   value: AppSettings;
@@ -55,6 +60,8 @@ export class NoteForgeDB extends Dexie {
   pdfData!: Table<PdfDataRecord, Id>;
   settings!: Table<SettingsRecord, string>;
   audioChunks!: Table<AudioChunkRecord, number>;
+  images!: Table<ImageAsset, Id>;
+  imageData!: Table<ImageDataRecord, Id>;
 
   constructor(name = 'noteforge') {
     super(name);
@@ -72,6 +79,11 @@ export class NoteForgeDB extends Dexie {
     // v2: crash-safe recordings.
     this.version(2).stores({
       audioChunks: '++id, clipId, documentId',
+    });
+    // v3: uploaded image files.
+    this.version(3).stores({
+      images: 'id, documentId',
+      imageData: 'imageId',
     });
   }
 }

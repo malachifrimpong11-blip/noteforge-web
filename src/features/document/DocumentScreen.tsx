@@ -12,6 +12,8 @@ import { useAudioSession } from '../audio/useAudioSession';
 import { downloadBlob, safeFileName } from '../pdf/download';
 import { renderPagePng } from '../pdf/exportPng';
 import { PdfPageRenderer } from '../pdf/PdfPageRenderer';
+import { combineProviders, ImageCache } from '../files/ImageCache';
+import { prepareFile, UPLOAD_ACCEPT } from '../files/prepareFile';
 import type { Point } from '../canvas/camera';
 import type { PageChange } from '../canvas/history';
 import { InkEngine, type EngineState, type EraserMode, type ToolKind } from '../canvas/InkEngine';
@@ -181,29 +183,66 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
 
   const audio = useAudioSession({ documentId: doc.id, getEngine, getCurrentPageId, inkVersion, pageIds });
 
-  // ---- PDF backgrounds --------------------------------------------------------
+  // ---- file backgrounds (PDF pages, uploaded images) -------------------------
 
   const hasPdfPages = pageList.some((p) => p.background.kind === 'pdf');
+  const hasImagePages = pageList.some((p) => p.background.kind === 'image');
+  const imageCacheRef = useRef<ImageCache | null>(null);
   useEffect(() => {
-    if (!hasPdfPages || !loaded) return;
-    const renderer = new PdfPageRenderer(
-      (pdfId) => storage.pdfs.getData(pdfId),
-      () => {
-        engineRef.current?.redraw();
-        setBackgroundVersion((v) => v + 1);
-      },
-      (message) => show(message, 'error'),
-    );
-    pdfRendererRef.current = renderer;
-    engineRef.current?.setBackgroundProvider(renderer.provider);
-    setBackgroundProvider(() => renderer.provider);
+    if (!loaded || (!hasPdfPages && !hasImagePages)) return;
+    const onUpdate = () => {
+      engineRef.current?.redraw();
+      setBackgroundVersion((v) => v + 1);
+    };
+    const onError = (message: string) => show(message, 'error');
+    const pdf = hasPdfPages ? new PdfPageRenderer((id) => storage.pdfs.getData(id), onUpdate, onError) : null;
+    const images = hasImagePages ? new ImageCache((id) => storage.files.getImageBlob(id), onUpdate, onError) : null;
+    pdfRendererRef.current = pdf;
+    imageCacheRef.current = images;
+    const provider = combineProviders(pdf?.provider, images?.provider);
+    engineRef.current?.setBackgroundProvider(provider);
+    setBackgroundProvider(() => provider);
     return () => {
       engineRef.current?.setBackgroundProvider(undefined);
       setBackgroundProvider(undefined);
       pdfRendererRef.current = null;
-      renderer.dispose();
+      imageCacheRef.current = null;
+      pdf?.dispose();
+      images?.dispose();
     };
-  }, [hasPdfPages, loaded, storage, show]);
+  }, [hasPdfPages, hasImagePages, loaded, storage, show]);
+
+  // ---- adding files and note pages ------------------------------------------------
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const insertAfterRef = useRef<Id | undefined>(undefined);
+  const [addAnchor, setAddAnchor] = useState<HTMLElement | null>(null);
+  const [originals, setOriginals] = useState<{ id: Id; kind: 'pdf' | 'image'; fileName: string }[]>([]);
+
+  const chooseFilesToInsert = (afterPageId?: Id) => {
+    insertAfterRef.current = afterPageId;
+    fileInput.current?.click();
+  };
+
+  const insertFiles = (files: File[]) =>
+    void run(async () => {
+      let after = insertAfterRef.current;
+      let firstNew: Id | null = null;
+      let added = 0;
+      for (const file of files) {
+        try {
+          const prepared = await prepareFile(file);
+          const pages = await storage.files.insertPages(doc.id, prepared, after);
+          firstNew ??= pages[0]?.id ?? null;
+          after = pages[pages.length - 1]?.id ?? after;
+          added += pages.length;
+        } catch (e) {
+          show(e instanceof Error ? e.message : String(e), 'error');
+        }
+      }
+      if (firstNew) pendingPage.current = firstNew;
+      if (added) show(added === 1 ? 'Added 1 page' : `Added ${added} pages`);
+    });
 
   // ---- export -----------------------------------------------------------------
 
@@ -221,7 +260,15 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         rasterize: async (page, scale) => {
           const renderer = pdfRendererRef.current;
           if (!renderer) throw new Error('PDF renderer not ready');
-          return canvasToPng(await renderer.renderPage(page, scale));
+          return canvasToBytes(await renderer.renderPage(page, scale), 'png');
+        },
+        loadImage: async (imageId) => {
+          const cache = imageCacheRef.current;
+          if (!cache) throw new Error('Images not ready');
+          const asset = await storage.files.getImage(imageId);
+          // Keep PNG/GIF as PNG (sharp edges, transparency); photos as JPEG to keep files small.
+          const format = /png|gif|bmp/.test(asset.mimeType) ? 'png' : 'jpg';
+          return { bytes: await canvasToBytes(await cache.get(imageId), format), format };
         },
       });
       downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), safeFileName(doc.title, 'pdf'));
@@ -233,11 +280,23 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
       const page = pageList[currentIndex];
       if (!engine || !page) return;
       const scale = 3;
-      const background =
-        page.background.kind === 'pdf' && pdfRendererRef.current ? await pdfRendererRef.current.renderPage(page, scale) : null;
+      let background: HTMLCanvasElement | null = null;
+      if (page.background.kind === 'pdf' && pdfRendererRef.current) background = await pdfRendererRef.current.renderPage(page, scale);
+      if (page.background.kind === 'image' && imageCacheRef.current) background = await imageCacheRef.current.get(page.background.imageId);
       const blob = await renderPagePng(page, engine.getStrokes(page.id), scale, background);
       downloadBlob(blob, safeFileName(`${doc.title} - page ${currentIndex + 1}`, 'png'));
     }, 'Page exported');
+
+  const openExportMenu = (anchor: HTMLElement) => {
+    setExportAnchor(anchor);
+    void storage.files.listForDocument(doc.id).then(setOriginals);
+  };
+
+  const downloadOriginal = (file: { id: Id; kind: 'pdf' | 'image' }) =>
+    void run(async () => {
+      const original = await storage.files.getOriginal(file.kind, file.id);
+      downloadBlob(original.blob, original.fileName);
+    });
 
   // Ink-to-audio: with "Tap ink to jump" on, tapping linked ink plays from when it was written.
   inkTapRef.current = (pageId, point, radius) => {
@@ -364,7 +423,8 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         recordingsOpen={audio.panelOpen}
         onRecord={audio.startRecording}
         onToggleRecordings={() => audio.setPanelOpen(!audio.panelOpen)}
-        onExport={setExportAnchor}
+        onExport={openExportMenu}
+        onAdd={setAddAnchor}
       />
       <EditorToolBar
         tool={tool}
@@ -390,6 +450,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
             backgroundVersion={backgroundVersion}
             onSelect={(i) => engineRef.current?.goToPage(i)}
             onAdd={addPage}
+            onInsertFile={chooseFilesToInsert}
             onDuplicate={duplicatePage}
             onDelete={setDeleting}
             onMove={(pageId, to) => void run(() => storage.pages.move(doc.id, pageId, to))}
@@ -467,9 +528,46 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
           actions={[
             { label: 'Export as PDF', icon: 'pdf', onSelect: exportPdf },
             { label: `Export page ${currentIndex + 1} as PNG`, icon: 'export', onSelect: exportPagePng },
+            ...originals.map((f) => ({
+              label: `Download original: ${f.fileName}`,
+              icon: 'import' as const,
+              onSelect: () => downloadOriginal(f),
+            })),
           ]}
         />
       )}
+      {addAnchor && (
+        <ActionMenu
+          anchor={addAnchor}
+          label="Add"
+          onClose={() => setAddAnchor(null)}
+          actions={[
+            {
+              label: 'Note page after this one',
+              icon: 'notebook',
+              onSelect: () => addPage(pageList[currentIndex]?.id),
+            },
+            {
+              label: 'PDF or image after this page…',
+              icon: 'import',
+              onSelect: () => chooseFilesToInsert(pageList[currentIndex]?.id),
+            },
+          ]}
+        />
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        accept={UPLOAD_ACCEPT}
+        multiple
+        hidden
+        aria-label="Files to add to this notebook"
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = '';
+          if (files.length) insertFiles(files);
+        }}
+      />
       {audio.panelOpen && <PlaybackBar audio={audio} onClose={() => audio.setPanelOpen(false)} />}
       {deleting && (
         <ConfirmDialog
@@ -489,11 +587,12 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   );
 }
 
-function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+function canvasToBytes(canvas: HTMLCanvasElement, format: 'png' | 'jpg'): Promise<Uint8Array> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(
-      (b) => (b ? void b.arrayBuffer().then((buf) => resolve(new Uint8Array(buf)), reject) : reject(new Error('PNG encoding failed'))),
-      'image/png',
+      (b) => (b ? void b.arrayBuffer().then((buf) => resolve(new Uint8Array(buf)), reject) : reject(new Error('Image encoding failed'))),
+      format === 'png' ? 'image/png' : 'image/jpeg',
+      0.92,
     ),
   );
 }

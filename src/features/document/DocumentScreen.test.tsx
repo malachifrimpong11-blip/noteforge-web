@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
 import type { Storage } from '../../storage';
 import { makeStroke, testStorage } from '../../test/helpers';
@@ -79,6 +79,42 @@ describe('Document editor', () => {
     );
     await user.click(screen.getByRole('radio', { name: 'Eraser' }));
     expect(screen.getByRole('radio', { name: 'Partial' })).toBeTruthy();
+  });
+});
+
+describe('Document editor: files and note pages', () => {
+  it('adds a note page after the current page from the Add menu', async () => {
+    const doc = await openNotebook();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add page or file' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Note page after this one' }));
+    await waitFor(async () => expect((await storage.documents.get(doc.id)).pageIds).toHaveLength(2));
+  });
+
+  it('inserts an uploaded image into the notebook after the current page', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1000, height: 500, close() {} }));
+    try {
+      const doc = await openNotebook();
+      const user = userEvent.setup();
+      await user.upload(
+        screen.getByLabelText('Files to add to this notebook'),
+        new File([new Uint8Array(3)], 'figure.png', { type: 'image/png' }),
+      );
+      await waitFor(async () => expect((await storage.documents.get(doc.id)).pageIds).toHaveLength(2));
+      const pages = await storage.pages.listForDocument(doc.id);
+      expect(pages[1]!.background.kind).toBe('image');
+      expect(await screen.findByText('Added 1 page')).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('explains files it cannot insert', async () => {
+    const doc = await openNotebook();
+    const user = userEvent.setup({ applyAccept: false });
+    await user.upload(screen.getByLabelText('Files to add to this notebook'), new File(['x'], 'deck.key'));
+    expect(await screen.findByText(/is a Keynote file/)).toBeTruthy();
+    expect((await storage.documents.get(doc.id)).pageIds).toHaveLength(1);
   });
 });
 

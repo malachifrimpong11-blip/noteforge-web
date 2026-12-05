@@ -39,6 +39,11 @@ export interface ExportInput {
    * returns a PNG of the page background at the given scale.
    */
   rasterize?: (page: Page, scale: number) => Promise<Uint8Array>;
+  /**
+   * Bytes for an uploaded image, already decoded and re-encoded as PNG or JPEG
+   * (the formats PDFs can embed; this also bakes in EXIF rotation).
+   */
+  loadImage?: (imageId: Id) => Promise<{ bytes: Uint8Array; format: 'png' | 'jpg' }>;
 }
 
 /**
@@ -89,6 +94,13 @@ export async function exportDocumentPdf(input: ExportInput): Promise<Uint8Array>
           const png = await out.embedPng(await input.rasterize(page, 2));
           target.drawImage(png, { x: 0, y: 0, width: page.width, height: page.height });
         }
+      }
+    } else if (page.background.kind === 'image') {
+      target = out.addPage([page.width, page.height]);
+      if (input.loadImage) {
+        const { bytes, format } = await input.loadImage(page.background.imageId);
+        const img = format === 'png' ? await out.embedPng(bytes) : await out.embedJpg(bytes);
+        target.drawImage(img, { x: 0, y: 0, width: page.width, height: page.height });
       }
     } else {
       target = out.addPage([page.width, page.height]);

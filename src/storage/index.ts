@@ -2,6 +2,7 @@ import { AudioRepo } from './audio';
 import type { RepoContext } from './context';
 import { NoteForgeDB } from './db';
 import { DocumentRepo } from './documents';
+import { FilesRepo } from './files';
 import { FolderRepo } from './folders';
 import { PageRepo } from './pages';
 import { PdfRepo } from './pdfs';
@@ -16,6 +17,7 @@ export interface Storage {
   strokes: StrokeRepo;
   audio: AudioRepo;
   pdfs: PdfRepo;
+  files: FilesRepo;
   settings: SettingsRepo;
 }
 
@@ -29,6 +31,7 @@ export function createStorage(db: NoteForgeDB = new NoteForgeDB(), now: () => nu
     strokes: new StrokeRepo(ctx),
     audio: new AudioRepo(ctx),
     pdfs: new PdfRepo(ctx),
+    files: new FilesRepo(ctx),
     settings: new SettingsRepo(ctx),
   };
 }
@@ -55,3 +58,5 @@ export type { CreateFolderInput } from './folders';
 export type { AddPageInput } from './pages';
 export type { SaveClipInput } from './audio';
 export type { SavePdfInput } from './pdfs';
+export type { CreateFromFileOptions, UploadFile } from './files';
+export { imagePageSize, IMAGE_PAGE_LONG_SIDE, titleFromFileName } from './files';

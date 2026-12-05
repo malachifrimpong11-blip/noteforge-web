@@ -122,7 +122,7 @@ export function drawPageBackground(
 ): void {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, page.width, page.height);
-  if (page.background.kind === 'pdf') {
+  if (page.background.kind === 'pdf' || page.background.kind === 'image') {
     const img = background?.(page, pixelsPerPoint);
     if (img) ctx.drawImage(img, 0, 0, page.width, page.height);
     return;

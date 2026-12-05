@@ -8,6 +8,8 @@ export interface PageActions {
   onSelect: (index: number) => void;
   /** Adds a page after the given one, or at the end when omitted. */
   onAdd: (afterPageId?: Id) => void;
+  /** Opens the file picker to insert a PDF or image after a page. */
+  onInsertFile?: (afterPageId?: Id) => void;
   onDuplicate: (pageId: Id) => void;
   onDelete: (page: Page) => void;
   onMove: (pageId: Id, toIndex: number) => void;
@@ -39,7 +41,10 @@ export function PageStrip(p: PageStripProps) {
 
   const actions = (page: Page, index: number): MenuAction[] => {
     const list: MenuAction[] = [
-      { label: 'Add page after', icon: 'plus', onSelect: () => p.onAdd(page.id) },
+      { label: 'Add note page after', icon: 'plus', onSelect: () => p.onAdd(page.id) },
+      ...(p.onInsertFile
+        ? [{ label: 'Insert PDF or image after', icon: 'import' as const, onSelect: () => p.onInsertFile?.(page.id) }]
+        : []),
       { label: 'Duplicate', icon: 'copy', onSelect: () => p.onDuplicate(page.id) },
     ];
     if (index > 0) list.push({ label: 'Move earlier', icon: 'back', onSelect: () => p.onMove(page.id, index - 1) });

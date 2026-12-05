@@ -1,5 +1,5 @@
 import type { LibrarySection } from '../../app/router';
-import type { Folder, Id, NoteDocument } from '../../models/types';
+import { isFileDocument, type Folder, type Id, type NoteDocument } from '../../models/types';
 
 /**
  * Pure view logic for the Library. The whole library's metadata (folders and
@@ -149,6 +149,12 @@ export function selectSection(
         folders: [],
         documents: documents.filter((d) => d.tags.includes(section.tag)).sort(byUpdated),
       };
+    case 'files':
+      // Every document made from an uploaded file, wherever it's filed, newest upload first.
+      return {
+        folders: [],
+        documents: documents.filter((d) => isFileDocument(d.kind)).sort((a, b) => b.createdAt - a.createdAt),
+      };
   }
 }
 
@@ -160,6 +166,8 @@ export function sectionTitle(section: LibrarySection, folders: readonly Folder[]
         : (folders.find((f) => f.id === section.folderId)?.name ?? 'Folder');
     case 'recents':
       return 'Recents';
+    case 'files':
+      return 'Files';
     case 'tag':
       return `#${section.tag}`;
   }

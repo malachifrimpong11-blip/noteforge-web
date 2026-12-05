@@ -176,6 +176,30 @@ describe('exportDocumentPdf', () => {
     expect(out.getPage(1).getRotation().angle).toBe(90);
   });
 
+  it('embeds uploaded images as full pages under the ink', async () => {
+    const png = Uint8Array.from(
+      atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),
+      (c) => c.charCodeAt(0),
+    );
+    const page: Page = { id: 'p', documentId: 'd', width: 842, height: 631.5, background: { kind: 'image', imageId: 'img' }, createdAt: 0, updatedAt: 0 };
+    const requested: string[] = [];
+    const bytes = await exportDocumentPdf({
+      title: 'Photo',
+      pages: [page],
+      strokesByPage: new Map([['p', [stroke('s', line, 'pen', 'p')]]]),
+      loadPdf: () => Promise.reject(new Error('none')),
+      loadImage: async (id) => {
+        requested.push(id);
+        return { bytes: png, format: 'png' };
+      },
+    });
+    const out = await PDFDocument.load(bytes);
+    expect(requested).toEqual(['img']);
+    expect([out.getPage(0).getWidth(), out.getPage(0).getHeight()]).toEqual([842, 631.5]);
+    const xobjects = out.getPage(0).node.Resources()?.lookup(PDFName.of('XObject'));
+    expect(xobjects instanceof PDFDict && xobjects.keys().length).toBeGreaterThan(0);
+  });
+
   it('falls back to a flattened page when the original PDF can’t be read', async () => {
     const png = await (async () => {
       // 1x1 white PNG.

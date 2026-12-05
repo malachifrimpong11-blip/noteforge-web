@@ -83,6 +83,8 @@ export function Sidebar({ section, folders, documents, onNavigate, onNewFolder }
 
   const home: LibrarySection = { kind: 'folder', folderId: null };
   const recents: LibrarySection = { kind: 'recents' };
+  const files: LibrarySection = { kind: 'files' };
+  const fileCount = documents.filter((d) => d.kind !== 'notebook').length;
 
   return (
     <nav className="sidebar" aria-label="Library navigation">
@@ -108,6 +110,18 @@ export function Sidebar({ section, folders, documents, onNavigate, onNewFolder }
           >
             <Icon name="clock" size={20} />
             <span className="nav-item__label">Recents</span>
+          </button>
+        </li>
+        <li>
+          <button
+            type="button"
+            className={isActive(files) ? 'nav-item nav-item--active' : 'nav-item'}
+            aria-current={isActive(files) ? 'page' : undefined}
+            onClick={() => onNavigate(files)}
+          >
+            <Icon name="files" size={20} />
+            <span className="nav-item__label">Files</span>
+            {fileCount > 0 && <span className="nav-item__count">{fileCount}</span>}
           </button>
         </li>
       </ul>

@@ -44,6 +44,9 @@ const PATHS = {
   'skip-forward': 'M13 17l5-5-5-5 M6 17l5-5-5-5',
   export: 'M12 15V3 M7 8l5-5 5 5 M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5',
   import: 'M12 3v12 M7 10l5 5 5-5 M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5',
+  upload: 'M12 15V3 M7 8l5-5 5 5 M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+  image: 'M4 5h16v14H4z M4 15l4-4 4 4 3-3 5 5 M15.5 9.5h.01',
+  files: 'M9 3h7l4 4v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M16 3v4h4 M5 7v13a1 1 0 0 0 1 1h9',
 } as const;
 
 export type IconName = keyof typeof PATHS;
