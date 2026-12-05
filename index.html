@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f4f2ed" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="NoteForge" />
+    <link rel="manifest" href="/noteforge-web/manifest.webmanifest" />
+    <link rel="icon" href="/noteforge-web/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/noteforge-web/icons/apple-touch-icon.png" />
+    <meta name="description" content="Handwritten notes, synced audio, and PDF annotation for iPad." />
+    <meta name="format-detection" content="telephone=no" />
+    <title>NoteForge Web</title>
+    <script type="module" crossorigin src="/noteforge-web/assets/index-CZ3p0eBI.js"></script>
+    <link rel="stylesheet" crossorigin href="/noteforge-web/assets/index-6_X2oAzi.css">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Self-repair: if the app's code can't load (e.g. a stale offline copy after an
+      // update), clear NoteForge's cached app files and reload once. Notes live in
+      // IndexedDB and are never touched.
+      (function () {
+        var KEY = 'noteforge-repair';
+        function repair() {
+          // Offline, the cached copy is the only copy: never clear it then.
+          if (navigator.onLine === false) return;
+          try {
+            if (sessionStorage.getItem(KEY)) return;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (e) {
+            return;
+          }
+          var jobs = [];
+          if (window.caches) {
+            jobs.push(caches.keys().then(function (names) {
+              return Promise.all(names.filter(function (n) { return n.indexOf('noteforge-') === 0; }).map(function (n) { return caches.delete(n); }));
+            }));
+          }
+          if (navigator.serviceWorker) {
+            jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }));
+          }
+          Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+        }
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) repair();
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var msg = String((e && e.reason && (e.reason.message || e.reason)) || '');
+          if (/dynamically imported module|Importing a module script failed|module script/i.test(msg)) repair();
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.childElementCount === 0) repair();
+        }, 10000);
+      })();
+    </script>
+  </body>
+</html>

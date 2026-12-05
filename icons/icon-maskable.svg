@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Full-bleed square: iPadOS and Android apply their own rounded mask. -->
+  <rect width="512" height="512" fill="#1f2430"/>
+  <rect x="146" y="120" width="220" height="262" rx="20" fill="#f7f4ec"/>
+  <path d="M186 296c32-56 56-88 78-48s48 16 64-32" fill="none" stroke="#3b6ef5" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="338" cy="340" r="28" fill="#e5484d"/>
+</svg>
