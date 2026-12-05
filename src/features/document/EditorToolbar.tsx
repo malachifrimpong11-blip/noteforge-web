@@ -23,6 +23,7 @@ interface TopBarProps {
   recordingsOpen: boolean;
   onRecord: () => void;
   onToggleRecordings: () => void;
+  onExport: (anchor: HTMLElement) => void;
 }
 
 export function EditorTopBar(p: TopBarProps) {
@@ -94,6 +95,9 @@ export function EditorTopBar(p: TopBarProps) {
           onClick={p.onToggleLayout}
         >
           <Icon name={p.layout === 'paged' ? 'layout-paged' : 'layout-scroll'} />
+        </button>
+        <button type="button" className="icon-btn" aria-label="Export" title="Export" onClick={(e) => p.onExport(e.currentTarget)}>
+          <Icon name="export" />
         </button>
         <button
           type="button"

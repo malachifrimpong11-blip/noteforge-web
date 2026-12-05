@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Id, Page, PageTemplate, Stroke } from '../../models/types';
-import { renderThumbnail } from '../canvas/renderer';
+import { renderThumbnail, type BackgroundProvider } from '../canvas/renderer';
 import { ActionMenu, type MenuAction } from '../../ui/ActionMenu';
 import { Icon } from '../../ui/Icon';
 
@@ -20,6 +20,9 @@ interface PageStripProps extends PageActions {
   /** Bumped per page whenever its ink changes, to refresh thumbnails. */
   versions: ReadonlyMap<Id, number>;
   getStrokes: (pageId: Id) => readonly Stroke[];
+  /** PDF page bitmaps, and a counter that changes when new ones arrive. */
+  background?: BackgroundProvider | undefined;
+  backgroundVersion?: number;
 }
 
 const THUMB_WIDTH = 76;
@@ -71,7 +74,12 @@ export function PageStrip(p: PageStripProps) {
               aria-current={i === p.currentIndex ? 'page' : undefined}
               onClick={() => p.onSelect(i)}
             >
-              <Thumbnail page={page} version={p.versions.get(page.id) ?? 0} getStrokes={p.getStrokes} />
+              <Thumbnail
+                page={page}
+                version={(p.versions.get(page.id) ?? 0) + (p.backgroundVersion ?? 0)}
+                getStrokes={p.getStrokes}
+                background={p.background}
+              />
             </button>
             <div className="thumb__footer">
               <span className="thumb__num">{i + 1}</span>
@@ -113,19 +121,23 @@ function Thumbnail({
   page,
   version,
   getStrokes,
+  background,
 }: {
   page: Page;
   version: number;
   getStrokes: (pageId: Id) => readonly Stroke[];
+  background?: BackgroundProvider | undefined;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     // Debounced so a flurry of strokes re-renders the thumbnail once.
     const id = window.setTimeout(() => {
-      if (ref.current) renderThumbnail(ref.current, page, getStrokes(page.id), THUMB_WIDTH, window.devicePixelRatio || 1);
+      if (ref.current) {
+        renderThumbnail(ref.current, page, getStrokes(page.id), THUMB_WIDTH, window.devicePixelRatio || 1, background);
+      }
     }, 250);
     return () => window.clearTimeout(id);
-  }, [page, version, getStrokes]);
+  }, [page, version, getStrokes, background]);
   return (
     <canvas
       ref={ref}

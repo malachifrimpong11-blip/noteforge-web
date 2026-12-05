@@ -42,6 +42,8 @@ const PATHS = {
   headphones: 'M4 15v-3a8 8 0 0 1 16 0v3 M4 15h3v5H5a1 1 0 0 1-1-1z M20 15h-3v5h2a1 1 0 0 0 1-1z',
   'skip-back': 'M11 17l-5-5 5-5 M18 17l-5-5 5-5',
   'skip-forward': 'M13 17l5-5-5-5 M6 17l5-5-5-5',
+  export: 'M12 15V3 M7 8l5-5 5 5 M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5',
+  import: 'M12 3v12 M7 10l5 5 5-5 M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5',
 } as const;
 
 export type IconName = keyof typeof PATHS;

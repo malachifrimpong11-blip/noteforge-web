@@ -3,11 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettings, useStorage } from '../../app/StorageContext';
 import { useToast } from '../../app/toasts';
 import type { AppSettings, Id, NoteDocument, Page, Stroke } from '../../models/types';
+import { ActionMenu } from '../../ui/ActionMenu';
 import { ConfirmDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
 import { PlaybackBar, RecordingBar } from '../audio/AudioBars';
 import { audioStrokeAt } from '../audio/sync';
 import { useAudioSession } from '../audio/useAudioSession';
+import { downloadBlob, safeFileName } from '../pdf/download';
+import { renderPagePng } from '../pdf/exportPng';
+import { PdfPageRenderer } from '../pdf/PdfPageRenderer';
 import type { Point } from '../canvas/camera';
 import type { PageChange } from '../canvas/history';
 import { InkEngine, type EngineState, type EraserMode, type ToolKind } from '../canvas/InkEngine';
@@ -85,6 +89,10 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   const [versions, setVersions] = useState<Map<Id, number>>(new Map());
   const [deleting, setDeleting] = useState<Page | null>(null);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
+  const [backgroundVersion, setBackgroundVersion] = useState(0);
+  const [backgroundProvider, setBackgroundProvider] = useState<PdfPageRenderer['provider'] | undefined>(undefined);
+  const pdfRendererRef = useRef<PdfPageRenderer | null>(null);
 
   // ---- engine lifecycle -------------------------------------------------------
 
@@ -172,6 +180,64 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   const pageIds = useMemo(() => pageList.map((p) => p.id), [pageList]);
 
   const audio = useAudioSession({ documentId: doc.id, getEngine, getCurrentPageId, inkVersion, pageIds });
+
+  // ---- PDF backgrounds --------------------------------------------------------
+
+  const hasPdfPages = pageList.some((p) => p.background.kind === 'pdf');
+  useEffect(() => {
+    if (!hasPdfPages || !loaded) return;
+    const renderer = new PdfPageRenderer(
+      (pdfId) => storage.pdfs.getData(pdfId),
+      () => {
+        engineRef.current?.redraw();
+        setBackgroundVersion((v) => v + 1);
+      },
+      (message) => show(message, 'error'),
+    );
+    pdfRendererRef.current = renderer;
+    engineRef.current?.setBackgroundProvider(renderer.provider);
+    setBackgroundProvider(() => renderer.provider);
+    return () => {
+      engineRef.current?.setBackgroundProvider(undefined);
+      setBackgroundProvider(undefined);
+      pdfRendererRef.current = null;
+      renderer.dispose();
+    };
+  }, [hasPdfPages, loaded, storage, show]);
+
+  // ---- export -----------------------------------------------------------------
+
+  const exportPdf = () =>
+    void run(async () => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      show('Preparing PDF…');
+      const { exportDocumentPdf } = await import('../pdf/exportPdf');
+      const bytes = await exportDocumentPdf({
+        title: doc.title,
+        pages: pageList,
+        strokesByPage: new Map(pageList.map((p) => [p.id, engine.getStrokes(p.id)])),
+        loadPdf: (pdfId) => storage.pdfs.getData(pdfId),
+        rasterize: async (page, scale) => {
+          const renderer = pdfRendererRef.current;
+          if (!renderer) throw new Error('PDF renderer not ready');
+          return canvasToPng(await renderer.renderPage(page, scale));
+        },
+      });
+      downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), safeFileName(doc.title, 'pdf'));
+    }, 'PDF exported');
+
+  const exportPagePng = () =>
+    void run(async () => {
+      const engine = engineRef.current;
+      const page = pageList[currentIndex];
+      if (!engine || !page) return;
+      const scale = 3;
+      const background =
+        page.background.kind === 'pdf' && pdfRendererRef.current ? await pdfRendererRef.current.renderPage(page, scale) : null;
+      const blob = await renderPagePng(page, engine.getStrokes(page.id), scale, background);
+      downloadBlob(blob, safeFileName(`${doc.title} - page ${currentIndex + 1}`, 'png'));
+    }, 'Page exported');
 
   // Ink-to-audio: with "Tap ink to jump" on, tapping linked ink plays from when it was written.
   inkTapRef.current = (pageId, point, radius) => {
@@ -298,6 +364,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         recordingsOpen={audio.panelOpen}
         onRecord={audio.startRecording}
         onToggleRecordings={() => audio.setPanelOpen(!audio.panelOpen)}
+        onExport={setExportAnchor}
       />
       <EditorToolBar
         tool={tool}
@@ -319,6 +386,8 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
             currentIndex={currentIndex}
             versions={versions}
             getStrokes={getStrokes}
+            background={backgroundProvider}
+            backgroundVersion={backgroundVersion}
             onSelect={(i) => engineRef.current?.goToPage(i)}
             onAdd={addPage}
             onDuplicate={duplicatePage}
@@ -390,6 +459,17 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
           )}
         </div>
       </div>
+      {exportAnchor && (
+        <ActionMenu
+          anchor={exportAnchor}
+          label="Export"
+          onClose={() => setExportAnchor(null)}
+          actions={[
+            { label: 'Export as PDF', icon: 'pdf', onSelect: exportPdf },
+            { label: `Export page ${currentIndex + 1} as PNG`, icon: 'export', onSelect: exportPagePng },
+          ]}
+        />
+      )}
       {audio.panelOpen && <PlaybackBar audio={audio} onClose={() => audio.setPanelOpen(false)} />}
       {deleting && (
         <ConfirmDialog
@@ -406,5 +486,14 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         />
       )}
     </div>
+  );
+}
+
+function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? void b.arrayBuffer().then((buf) => resolve(new Uint8Array(buf)), reject) : reject(new Error('PNG encoding failed'))),
+      'image/png',
+    ),
   );
 }

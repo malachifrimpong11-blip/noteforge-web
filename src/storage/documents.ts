@@ -13,7 +13,7 @@ import type {
 } from '../models/types';
 import type { StrokeRecord } from '../models/strokeCodec';
 import { allTables, cleanName, deleteDocumentsCascade, must, type RepoContext } from './context';
-import { guard } from './errors';
+import { guard, InvalidOperationError } from './errors';
 
 export interface CreateNotebookInput {
   title?: string;
@@ -22,6 +22,17 @@ export interface CreateNotebookInput {
   paper?: PaperSpec;
   template?: PageTemplate;
   coverColor?: string;
+  tags?: string[];
+}
+
+export interface ImportPdfInput {
+  title?: string;
+  folderId?: Id | null;
+  fileName: string;
+  /** The original PDF bytes. */
+  data: ArrayBuffer;
+  /** Page sizes in points as displayed (rotation applied), in page order. */
+  pages: { width: number; height: number }[];
   tags?: string[];
 }
 
@@ -104,6 +115,62 @@ export class DocumentRepo {
         };
         await db.documents.add(doc);
         await db.pages.add(page);
+        return doc;
+      }),
+    );
+  }
+
+  /**
+   * Creates a PDF-backed document: stores the file once and adds one page per
+   * PDF page, sized from the PDF (rotation already applied), so ink is drawn in
+   * the PDF's own point coordinates.
+   */
+  importPdf(input: ImportPdfInput): Promise<NoteDocument> {
+    const { db } = this.ctx;
+    return guard(() =>
+      db.transaction('rw', [db.folders, db.documents, db.pages, db.pdfs, db.pdfData], async () => {
+        if (input.pages.length === 0) throw new InvalidOperationError('This PDF has no pages');
+        const folderId = input.folderId ?? null;
+        if (folderId !== null) must(await db.folders.get(folderId), 'Folder', folderId);
+        const t = this.ctx.now();
+        const docId = newId();
+        const pdf: PdfAsset = {
+          id: newId(),
+          documentId: docId,
+          fileName: input.fileName,
+          sizeBytes: input.data.byteLength,
+          pageCount: input.pages.length,
+          createdAt: t,
+        };
+        const pages: Page[] = input.pages.map((size, i) => ({
+          id: newId(),
+          documentId: docId,
+          width: size.width,
+          height: size.height,
+          background: { kind: 'pdf', pdfId: pdf.id, pdfPageIndex: i },
+          createdAt: t,
+          updatedAt: t,
+        }));
+        const first = input.pages[0]!;
+        const doc: NoteDocument = {
+          id: docId,
+          title: cleanName(input.title || input.fileName.replace(/\.pdf$/i, '') || 'Imported PDF', 'Document'),
+          kind: 'pdf',
+          folderId,
+          layout: 'continuous',
+          paper: { size: 'letter', orientation: first.width > first.height ? 'landscape' : 'portrait' },
+          defaultTemplate: 'blank',
+          pageIds: pages.map((p) => p.id),
+          tags: normalizeTags(input.tags ?? []),
+          coverColor: COVER_COLORS[1],
+          createdAt: t,
+          updatedAt: t,
+          lastOpenedAt: null,
+        };
+        await db.documents.add(doc);
+        await db.pdfs.add(pdf);
+        await db.pdfData.add({ pdfId: pdf.id, data: input.data });
+        await db.pages.bulkAdd(pages);
         return doc;
       }),
     );

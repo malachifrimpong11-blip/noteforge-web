@@ -177,6 +177,46 @@ describe('documents', () => {
   });
 });
 
+describe('PDF import', () => {
+  it('stores the file once and creates one page per PDF page with its own size', async () => {
+    const folder = await s.folders.create({ name: 'Slides' });
+    const data = new TextEncoder().encode('%PDF-1.7 fake').buffer;
+    const doc = await s.documents.importPdf({
+      fileName: 'Week 3 Genetics.PDF',
+      data,
+      folderId: folder.id,
+      pages: [
+        { width: 612, height: 792 },
+        { width: 792, height: 612 },
+      ],
+    });
+
+    expect(doc.kind).toBe('pdf');
+    expect(doc.title).toBe('Week 3 Genetics');
+    expect(doc.folderId).toBe(folder.id);
+    expect(doc.layout).toBe('continuous');
+    const pages = await s.pages.listForDocument(doc.id);
+    const [pdf] = await s.pdfs.listForDocument(doc.id);
+    expect(pdf).toMatchObject({ fileName: 'Week 3 Genetics.PDF', pageCount: 2, sizeBytes: data.byteLength });
+    expect(pages.map((p) => [p.width, p.height, p.background])).toEqual([
+      [612, 792, { kind: 'pdf', pdfId: pdf!.id, pdfPageIndex: 0 }],
+      [792, 612, { kind: 'pdf', pdfId: pdf!.id, pdfPageIndex: 1 }],
+    ]);
+    expect(new TextDecoder().decode(await s.pdfs.getData(pdf!.id))).toBe('%PDF-1.7 fake');
+  });
+
+  it('refuses an empty page list and cleans up with the document', async () => {
+    await expect(s.documents.importPdf({ fileName: 'x.pdf', data: new ArrayBuffer(4), pages: [] })).rejects.toBeInstanceOf(
+      InvalidOperationError,
+    );
+    const doc = await s.documents.importPdf({ fileName: 'x.pdf', data: new ArrayBuffer(4), pages: [{ width: 100, height: 100 }] });
+    await s.documents.delete(doc.id);
+    expect(await s.db.pdfs.count()).toBe(0);
+    expect(await s.db.pdfData.count()).toBe(0);
+    expect(await s.db.pages.count()).toBe(0);
+  });
+});
+
 describe('pages', () => {
   it('adds pages at the end or after a given page, using the default template', async () => {
     const doc = await s.documents.createNotebook({ template: 'dot-grid' });

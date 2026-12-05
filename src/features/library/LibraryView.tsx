@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LibrarySection } from '../../app/router';
 import { useSettings, useStorage } from '../../app/StorageContext';
 import { useToast } from '../../app/toasts';
@@ -9,6 +9,7 @@ import type { CreateNotebookInput } from '../../storage';
 import { ActionMenu, type MenuAction } from '../../ui/ActionMenu';
 import { ConfirmDialog, PromptDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
+import { readPdfInfo } from '../pdf/importPdf';
 import { ItemCollection } from './ItemCollection';
 import { MoveDialog } from './MoveDialog';
 import { NewNotebookDialog } from './NewNotebookDialog';
@@ -47,7 +48,9 @@ interface LibraryViewProps {
 
 export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryViewProps) {
   const storage = useStorage();
-  const { run } = useToast();
+  const { run, show } = useToast();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
   const [settings, updateSettings] = useSettings();
   const folders = useLiveQuery(() => storage.folders.listAll(), [storage]);
   const documents = useLiveQuery(() => storage.documents.listAll(), [storage]);
@@ -96,6 +99,26 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
       id = (await storage.documents.createNotebook({ ...input, folderId: currentFolderId })).id;
     });
     close();
+    if (ok && id) onOpenDocument(id);
+  };
+
+  const importPdf = async (file: File) => {
+    setImporting(true);
+    show(`Importing “${file.name}”…`);
+    let id: Id | null = null;
+    const ok = await run(async () => {
+      const data = await file.arrayBuffer();
+      const info = await readPdfInfo(data);
+      const doc = await storage.documents.importPdf({
+        fileName: file.name,
+        data,
+        pages: info.pages,
+        folderId: currentFolderId,
+        tags: section.kind === 'tag' ? [section.tag] : [],
+      });
+      id = doc.id;
+    });
+    setImporting(false);
     if (ok && id) onOpenDocument(id);
   };
 
@@ -206,6 +229,27 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
               <Icon name="folder" />
             </button>
           )}
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon"
+            disabled={importing}
+            onClick={() => fileInput.current?.click()}
+          >
+            <Icon name="import" size={20} />
+            <span className="btn__label">Import PDF</span>
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            aria-label="PDF file to import"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = ''; // allow picking the same file again
+              if (file) void importPdf(file);
+            }}
+          />
           <button type="button" className="btn btn--icon" onClick={() => setDialog({ kind: 'new-notebook' })}>
             <Icon name="plus" size={20} />
             <span className="btn__label">New notebook</span>

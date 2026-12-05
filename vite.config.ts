@@ -1,12 +1,13 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import { pdfjsAssets } from './tools/pdfjsAssets.ts';
 
 // `npm run dev:https` (mode "https") serves over HTTPS with a self-signed
 // certificate, so an iPad on the LAN gets a secure context: the microphone
 // only works there. Safari shows a certificate warning the first time.
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), ...(mode === 'https' ? [basicSsl({ name: 'noteforge-dev' })] : [])],
+  plugins: [react(), pdfjsAssets(), ...(mode === 'https' ? [basicSsl({ name: 'noteforge-dev' })] : [])],
   build: {
     target: 'es2022',
     sourcemap: true,

@@ -266,6 +266,11 @@ export class InkEngine {
     this.audioStamp = fn;
   }
 
+  /** Redraws everything, e.g. when a sharper PDF page bitmap has arrived. */
+  redraw(): void {
+    this.invalidate();
+  }
+
   setBackgroundProvider(fn: BackgroundProvider | undefined): void {
     this.background = fn;
     this.invalidate();

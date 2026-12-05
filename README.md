@@ -26,10 +26,11 @@ src/
   features/document/  Editor screen: toolbars, page strip, selection bar
   features/canvas/    Ink engine (framework-free): camera, renderer, tools, undo
   features/audio/     Recorder, player, stroke/audio sync, recording + playback bars
+  features/pdf/       pdf.js import + page bitmaps, pdf-lib export, PNG export
+tools/          Vite plugin serving pdf.js fonts/CMaps/WASM (dev) and copying them (build)
   test/         Vitest setup and fixtures
   styles/       Global CSS (iPad tap targets, safe areas)
   -- planned --
-  features/pdf/       pdfjs-dist render, ink overlay, pdf-lib export     (step 5)
 public/         manifest.webmanifest, icons (service worker lands in step 6)
 ```
 
@@ -73,6 +74,25 @@ being drawn, lasso, selection, eraser cursor). It redraws only when something ch
   it was written; a lasso selection's bar also has a Play button.
 - Errors are explained instead of failing silently: insecure origin (needs https),
   no `MediaRecorder`, permission denied (with iPad Settings path), no mic, mic busy.
+
+## PDF notes
+
+- **Import** (Library › Import PDF): checks the `%PDF-` header and a 200 MB limit, reads
+  page sizes with pdf.js, then stores the original bytes once and creates one page per PDF
+  page, sized in the PDF's own points (rotation applied). Password-protected and damaged
+  files are rejected with a clear message.
+- **Annotating:** pdf.js renders each page to a bitmap that's drawn under the ink. The
+  bitmap's resolution follows zoom (snapped to steps, at most ~16 MP per page, ~48 MP
+  cached in total, least-recently-used dropped), so text stays sharp while ink, stored
+  in page points, stays locked to the page.
+- **Export as PDF:** original pages are copied with pdf-lib, so text stays real and
+  selectable, and ink is added as vector paths through a view→PDF transform that handles
+  `/Rotate` and offset crop boxes. Highlighters go in one transparency group at 38%, so
+  overlaps don't darken. Pages pdf-lib can't copy fall back to a flattened image.
+  Notebook pages export with their template rules as vectors.
+- **Export page as PNG** at 3× (capped to the canvas limit).
+- pdf.js data files (standard fonts, CMaps, JBIG2/JPEG 2000 WASM decoders, ICC profiles)
+  are served from `/pdfjs/` so scanned and CJK PDFs render correctly.
 
 ## Routing
 

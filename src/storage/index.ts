@@ -50,7 +50,7 @@ export async function requestPersistentStorage(): Promise<boolean> {
 export { NoteForgeDB } from './db';
 export * from './errors';
 export type { StrokeChange } from './strokes';
-export type { CreateNotebookInput, DocumentPatch } from './documents';
+export type { CreateNotebookInput, DocumentPatch, ImportPdfInput } from './documents';
 export type { CreateFolderInput } from './folders';
 export type { AddPageInput } from './pages';
 export type { SaveClipInput } from './audio';

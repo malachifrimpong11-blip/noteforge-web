@@ -146,6 +146,16 @@ describe('Library', () => {
     expect(screen.getByRole('heading', { name: 'Parent' })).toBeTruthy();
   });
 
+  it('rejects a file that is not a PDF without creating anything', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<App storage={storage} />);
+    await screen.findByText('Your library is empty');
+    const input = screen.getByLabelText('PDF file to import');
+    await user.upload(input, new File(['just some text'], 'notes.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText('That file isn’t a PDF.')).toBeTruthy();
+    expect(await storage.documents.listAll()).toEqual([]);
+  });
+
   it('shows a not-found state for a deleted folder link', async () => {
     window.history.replaceState(null, '', '#/folder/gone');
     render(<App storage={storage} />);

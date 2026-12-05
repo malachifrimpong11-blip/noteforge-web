@@ -106,15 +106,24 @@ function templatePaths(page: Page) {
   return entry;
 }
 
-/** Supplies a rendered bitmap for PDF-backed pages (wired up in the PDF step). */
-export type BackgroundProvider = (page: Page) => CanvasImageSource | null;
+/**
+ * Supplies a rendered bitmap for PDF-backed pages. `pixelsPerPoint` is the
+ * device resolution the page is being drawn at, so the provider can render a
+ * sharper bitmap when zoomed in. Returning null leaves the page blank for now.
+ */
+export type BackgroundProvider = (page: Page, pixelsPerPoint: number) => CanvasImageSource | null;
 
 /** Draws paper, template rules or PDF bitmap. Context must be in page space. */
-export function drawPageBackground(ctx: CanvasRenderingContext2D, page: Page, background?: BackgroundProvider): void {
+export function drawPageBackground(
+  ctx: CanvasRenderingContext2D,
+  page: Page,
+  background?: BackgroundProvider,
+  pixelsPerPoint = 1,
+): void {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, page.width, page.height);
   if (page.background.kind === 'pdf') {
-    const img = background?.(page);
+    const img = background?.(page, pixelsPerPoint);
     if (img) ctx.drawImage(img, 0, 0, page.width, page.height);
     return;
   }
@@ -178,7 +187,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, o: SceneOptions): void 
     toPage(ctx, pl.rect);
     ctx.fillStyle = 'rgba(31, 36, 48, 0.10)';
     ctx.fillRect(-0.5, 1, pl.page.width + 1, pl.page.height + 1);
-    drawPageBackground(ctx, pl.page, o.background);
+    drawPageBackground(ctx, pl.page, o.background, s);
   }
 
   // 2. Highlighters (non-stacking layer).
