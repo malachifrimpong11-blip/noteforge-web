@@ -29,10 +29,12 @@ import './document.css';
 
 interface DocumentScreenProps {
   id: Id;
+  /** Section to open at, in a divided notebook. */
+  sectionId?: Id;
   onBack: (doc: NoteDocument | null) => void;
 }
 
-export function DocumentScreen({ id, onBack }: DocumentScreenProps) {
+export function DocumentScreen({ id, sectionId, onBack }: DocumentScreenProps) {
   const storage = useStorage();
   // `null` = loaded but missing; `undefined` = still loading.
   const doc = useLiveQuery(async () => (await storage.db.documents.get(id)) ?? null, [storage, id]);
@@ -64,17 +66,18 @@ export function DocumentScreen({ id, onBack }: DocumentScreenProps) {
       </div>
     );
   }
-  return <Editor doc={doc} pages={pages} settings={settings} onBack={() => onBack(doc)} />;
+  return <Editor doc={doc} pages={pages} settings={settings} initialSectionId={sectionId} onBack={() => onBack(doc)} />;
 }
 
 interface EditorProps {
   doc: NoteDocument;
   pages: Page[] | undefined;
   settings: AppSettings;
+  initialSectionId?: Id | undefined;
   onBack: () => void;
 }
 
-function Editor({ doc, pages, settings, onBack }: EditorProps) {
+function Editor({ doc, pages, settings, initialSectionId, onBack }: EditorProps) {
   const storage = useStorage();
   const { run, show } = useToast();
   const [, updateSettings] = useSettings();
@@ -108,6 +111,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   const sections = sectionsOf(doc);
   const sectionKey = `noteforge-section-${doc.id}`;
   const [activeSectionId, setActiveSectionIdState] = useState<Id | null>(() => {
+    if (initialSectionId) return initialSectionId;
     try {
       return localStorage.getItem(sectionKey);
     } catch {

@@ -1,0 +1,23 @@
+.notebook-home {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+}
+
+.notebook-home__intro {
+  margin: 0 4px 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.notebook-home__new {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  box-sizing: border-box;
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+}

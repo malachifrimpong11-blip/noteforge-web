@@ -34,15 +34,57 @@ describe('Library', () => {
     await user.click(within(dialog).getByRole('radio', { name: 'Landscape' }));
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
+    // A notebook opens on its home: its pages and sections as folders.
     expect(await screen.findByRole('heading', { name: 'Physics' })).toBeTruthy();
-    expect(window.location.hash).toMatch(/^#\/doc\//);
+    expect(window.location.hash).toMatch(/^#\/notebook\//);
     const [doc] = await storage.documents.listAll();
     expect(doc?.paper.orientation).toBe('landscape');
     expect(doc?.defaultTemplate).toBe('grid');
+    const folders = await screen.findByRole('list', { name: 'Sections' });
+    await user.click(within(folders).getByRole('button', { name: /All pages/ }));
+    expect(await screen.findByRole('toolbar', { name: 'Drawing tools' })).toBeTruthy();
+    expect(window.location.hash).toMatch(/^#\/doc\//);
     await waitFor(async () => expect((await storage.documents.get(doc!.id)).lastOpenedAt).not.toBeNull());
 
+    // Back goes to the notebook's home, then to the library.
+    await user.click(screen.getByRole('button', { name: 'Back to library' }));
+    await screen.findByRole('list', { name: 'Sections' });
     await user.click(screen.getByRole('button', { name: 'Back to library' }));
     expect(await within(items()).findByText('Physics')).toBeTruthy();
+  });
+
+  it('adds sections (sub-folders) from a notebook’s home and opens one', async () => {
+    const doc = await storage.documents.createNotebook({ title: 'Biology' });
+    window.history.replaceState(null, '', '#/');
+    const user = userEvent.setup();
+    render(<App storage={storage} />);
+    const library = await screen.findByRole('list', { name: 'Library items' });
+    await user.click(await within(library).findByRole('button', { name: /^Biology/ }));
+
+    await user.click(await within(await screen.findByRole('list', { name: 'Sections' })).findByRole('button', { name: /New section/ }));
+    let dialog = screen.getByRole('dialog', { name: 'New section' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Lectures');
+    await user.click(within(dialog).getByRole('button', { name: 'Create section' }));
+
+    const folders = screen.getByRole('list', { name: 'Sections' });
+    expect(await within(folders).findByRole('button', { name: /^Lectures\s*1 page/ })).toBeTruthy();
+    expect(within(folders).getByRole('button', { name: /^General\s*1 page/ })).toBeTruthy();
+    expect(within(folders).queryByRole('button', { name: /All pages/ })).toBeNull();
+
+    // Rename from the long-press / more menu.
+    await user.click(within(folders).getByRole('button', { name: 'More actions for General' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename or recolour…' }));
+    dialog = screen.getByRole('dialog', { name: 'Edit section' });
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'Notes{Enter}');
+    expect(await within(folders).findByRole('button', { name: /^Notes\s*1 page/ })).toBeTruthy();
+
+    // Opening a section shows the editor on that section's tab.
+    await user.click(within(folders).getByRole('button', { name: /^Lectures/ }));
+    const tab = await screen.findByRole('tab', { name: /Lectures/ });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    const lectures = (await storage.documents.get(doc.id)).sections!.find((x) => x.name === 'Lectures')!;
+    expect(window.location.hash).toBe(`#/doc/${doc.id}/${lectures.id}`);
   });
 
   it('creates a folder, navigates into it with breadcrumbs, and creates a notebook there', async () => {

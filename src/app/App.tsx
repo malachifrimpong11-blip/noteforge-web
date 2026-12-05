@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { DocumentScreen } from '../features/document/DocumentScreen';
 import { LibraryView } from '../features/library/LibraryView';
+import { hasNotebookHome, NotebookHome } from '../features/notebook/NotebookHome';
 import { requestPersistentStorage, type Storage } from '../storage';
 import { useServiceWorkerUpdate } from './pwa';
 import { useRoute } from './router';
@@ -25,15 +26,34 @@ export function App({ storage }: { storage: Storage }) {
 
 function Screens() {
   const [route, navigate] = useRoute();
+  const storage = useStorage();
 
   if (route.name === 'document') {
     return (
       <DocumentScreen
         key={route.id}
         id={route.id}
+        {...(route.section ? { sectionId: route.section } : {})}
         onBack={(doc) =>
-          navigate({ name: 'library', section: { kind: 'folder', folderId: doc?.folderId ?? null } })
+          doc && hasNotebookHome(doc)
+            ? navigate({ name: 'notebook', id: doc.id })
+            : navigate({ name: 'library', section: { kind: 'folder', folderId: doc?.folderId ?? null } })
         }
+      />
+    );
+  }
+
+  if (route.name === 'notebook') {
+    const id = route.id;
+    return (
+      <NotebookHome
+        key={id}
+        id={id}
+        onBack={(doc) => navigate({ name: 'library', section: { kind: 'folder', folderId: doc?.folderId ?? null } })}
+        onOpen={(section, opts) => {
+          void storage.documents.markOpened(id).catch(() => undefined);
+          navigate(section ? { name: 'document', id, section } : { name: 'document', id }, opts);
+        }}
       />
     );
   }
@@ -42,7 +62,7 @@ function Screens() {
     <LibraryView
       section={route.section}
       onNavigate={(section) => navigate({ name: 'library', section })}
-      onOpenDocument={(id) => navigate({ name: 'document', id })}
+      onOpenDocument={(id) => navigate({ name: 'notebook', id })}
     />
   );
 }

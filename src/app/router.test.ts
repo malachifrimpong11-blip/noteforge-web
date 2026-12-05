@@ -8,6 +8,8 @@ describe('hash routes', () => {
     { name: 'library', section: { kind: 'recents' } },
     { name: 'library', section: { kind: 'tag', tag: 'exam prep/2026' } },
     { name: 'document', id: '0f8c-uuid' },
+    { name: 'document', id: '0f8c-uuid', section: 'sec-1' },
+    { name: 'notebook', id: '0f8c-uuid' },
   ];
 
   it.each(routes.map((r) => [routeToHash(r), r] as const))('round-trips %s', (hash, route) => {

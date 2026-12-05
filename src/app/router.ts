@@ -7,15 +7,21 @@ export type LibrarySection =
   | { kind: 'files' }
   | { kind: 'tag'; tag: string };
 
-export type Route = { name: 'library'; section: LibrarySection } | { name: 'document'; id: Id };
+export type Route =
+  | { name: 'library'; section: LibrarySection }
+  /** A notebook's home: its sections, shown as folders to open. */
+  | { name: 'notebook'; id: Id }
+  /** The editor, optionally opened at one section of a divided notebook. */
+  | { name: 'document'; id: Id; section?: Id };
 
 export const HOME: Route = { name: 'library', section: { kind: 'folder', folderId: null } };
 
 /** Hash routes keep the app a static bundle (no server rewrites) and give iPad back-swipe for free. */
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(safeDecode);
-  const [head, arg] = parts;
-  if (head === 'doc' && arg) return { name: 'document', id: arg };
+  const [head, arg, extra] = parts;
+  if (head === 'doc' && arg) return extra ? { name: 'document', id: arg, section: extra } : { name: 'document', id: arg };
+  if (head === 'notebook' && arg) return { name: 'notebook', id: arg };
   if (head === 'folder' && arg) return { name: 'library', section: { kind: 'folder', folderId: arg } };
   if (head === 'recents') return { name: 'library', section: { kind: 'recents' } };
   if (head === 'files') return { name: 'library', section: { kind: 'files' } };
@@ -24,7 +30,11 @@ export function parseHash(hash: string): Route {
 }
 
 export function routeToHash(route: Route): string {
-  if (route.name === 'document') return `#/doc/${encodeURIComponent(route.id)}`;
+  if (route.name === 'document') {
+    const base = `#/doc/${encodeURIComponent(route.id)}`;
+    return route.section ? `${base}/${encodeURIComponent(route.section)}` : base;
+  }
+  if (route.name === 'notebook') return `#/notebook/${encodeURIComponent(route.id)}`;
   const s = route.section;
   switch (s.kind) {
     case 'folder':
