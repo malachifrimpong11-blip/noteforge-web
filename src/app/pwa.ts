@@ -17,8 +17,11 @@ export function useServiceWorkerUpdate(): { updateReady: boolean; applyUpdate: (
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
     let reloading = false;
+    // On a first visit the new worker claims the page too; that's not an update, so
+    // only reload when an older version was already running this page.
+    const hadController = !!navigator.serviceWorker.controller;
     const onControllerChange = () => {
-      if (reloading) return;
+      if (reloading || !hadController) return;
       reloading = true;
       window.location.reload();
     };
