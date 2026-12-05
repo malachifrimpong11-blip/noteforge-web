@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../app/App';
@@ -154,6 +154,39 @@ describe('Library', () => {
     await user.upload(input, new File(['just some text'], 'notes.pdf', { type: 'application/pdf' }));
     expect(await screen.findByText('That file isn’t a PDF.')).toBeTruthy();
     expect(await storage.documents.listAll()).toEqual([]);
+  });
+
+  it('opens the item menu on long-press or right-click, without opening the item', async () => {
+    await storage.documents.createNotebook({ title: 'Held' });
+    render(<App storage={storage} />);
+    const open = await within(await screen.findByRole('list', { name: 'Library items' })).findByRole('button', {
+      name: /^Held/,
+    });
+
+    fireEvent.pointerDown(open, { pointerType: 'touch', clientX: 10, clientY: 10 });
+    await new Promise((r) => setTimeout(r, 650));
+    expect(await screen.findByRole('menu', { name: 'Actions for Held' })).toBeTruthy();
+    fireEvent.pointerUp(open);
+    fireEvent.click(open); // the click that ends the press is swallowed
+    expect(window.location.hash).toBe('#/');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    // Right-click (or a trackpad secondary click) opens the same menu.
+    fireEvent.contextMenu(open);
+    expect(await screen.findByRole('menu', { name: 'Actions for Held' })).toBeTruthy();
+  });
+
+  it('a press that moves (a scroll) does not open the menu', async () => {
+    await storage.documents.createNotebook({ title: 'Scrolled' });
+    render(<App storage={storage} />);
+    const open = await within(await screen.findByRole('list', { name: 'Library items' })).findByRole('button', {
+      name: /^Scrolled/,
+    });
+    fireEvent.pointerDown(open, { pointerType: 'touch', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(open, { pointerType: 'touch', clientX: 10, clientY: 60 });
+    await new Promise((r) => setTimeout(r, 650));
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('shows a not-found state for a deleted folder link', async () => {

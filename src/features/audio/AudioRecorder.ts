@@ -69,9 +69,21 @@ export interface RecordingResult {
  * Microphone capture with MediaRecorder, plus a Web Audio analyser for a live
  * level meter. One instance records one clip.
  */
+export interface RecorderOptions {
+  /**
+   * Called for every piece of audio as it is recorded (about once a second),
+   * with its order and the recorded length so far. Used to save recordings
+   * incrementally so a crash can't lose them.
+   */
+  onChunk?: (data: Blob, seq: number, elapsedMs: number) => void;
+}
+
 export class AudioRecorder {
   readonly clock = new RecordingClock();
   mimeType = '';
+  private seq = 0;
+
+  constructor(private readonly options: RecorderOptions = {}) {}
 
   private stream: MediaStream | null = null;
   private recorder: MediaRecorder | null = null;
@@ -101,7 +113,9 @@ export class AudioRecorder {
       this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
       this.mimeType = this.recorder.mimeType || mime || 'audio/webm';
       this.recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) this.chunks.push(e.data);
+        if (e.data.size === 0) return;
+        this.chunks.push(e.data);
+        this.options.onChunk?.(e.data, this.seq++, Math.round(this.clock.elapsed(performance.now())));
       };
       // A timeslice delivers data every second instead of all at the end.
       this.recorder.start(1000);
@@ -124,6 +138,11 @@ export class AudioRecorder {
     if (this.recorder?.state !== 'paused') return;
     this.recorder.resume();
     this.clock.resume(performance.now());
+  }
+
+  /** Asks MediaRecorder to deliver what it has now (e.g. before the app is backgrounded). */
+  flush(): void {
+    if (this.recorder?.state === 'recording') this.recorder.requestData();
   }
 
   get state(): RecordingState | 'idle' {

@@ -541,3 +541,49 @@
   color: var(--muted);
   font-weight: 400;
 }
+
+/* ---- Storage meter -------------------------------------------------------- */
+
+.sidebar__storage {
+  margin: 28px 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sidebar__storage p {
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+
+.storage-bar {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(31 36 48 / 10%);
+}
+
+.storage-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.storage-bar--warn span {
+  background: var(--danger);
+}
+
+.sidebar__warn {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.sidebar__hint {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 60%);
+}
+
+/* Long-press opens the item menu; stop iOS from selecting text or showing callouts. */
+.item__open {
+  -webkit-touch-callout: none;
+}

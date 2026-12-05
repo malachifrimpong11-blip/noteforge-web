@@ -1,5 +1,6 @@
 import type { Folder, Id, NoteDocument } from '../../models/types';
 import { Icon } from '../../ui/Icon';
+import { useLongPress } from '../../ui/useLongPress';
 import { formatRelativeTime } from './selectors';
 
 interface ItemCollectionProps {
@@ -36,9 +37,10 @@ function FolderItem({
   onFolderMenu,
 }: ItemCollectionProps & { folder: Folder }) {
   const count = folderCounts.get(folder.id) ?? 0;
+  const press = useLongPress<HTMLButtonElement>((el) => onFolderMenu(folder, el));
   return (
     <li className={`item item--${view}`}>
-      <button type="button" className="item__open" onClick={() => onOpenFolder(folder)}>
+      <button type="button" className="item__open" onClick={() => onOpenFolder(folder)} {...press}>
         <span className="item__art item__art--folder" style={{ color: folder.color }}>
           <Icon name="folder" size={view === 'grid' ? 64 : 28} />
         </span>
@@ -64,9 +66,10 @@ function FolderItem({
 function DocumentItem({ doc, view, now, onOpenDocument, onDocumentMenu }: ItemCollectionProps & { doc: NoteDocument }) {
   const pages = doc.pageIds.length;
   const landscape = doc.paper.orientation === 'landscape';
+  const press = useLongPress<HTMLButtonElement>((el) => onDocumentMenu(doc, el));
   return (
     <li className={`item item--${view}`}>
-      <button type="button" className="item__open" onClick={() => onOpenDocument(doc)}>
+      <button type="button" className="item__open" onClick={() => onOpenDocument(doc)} {...press}>
         {/* Fixed-ratio frame so portrait and landscape covers share a baseline in the grid. */}
         <span className="item__frame" aria-hidden="true">
           <span

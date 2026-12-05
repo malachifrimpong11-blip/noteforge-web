@@ -14,6 +14,24 @@ export interface PdfDataRecord {
   data: ArrayBuffer;
 }
 
+/**
+ * A piece of an in-progress recording, saved as MediaRecorder delivers it so a
+ * crash or a killed tab loses at most about a second of audio. Removed once
+ * the finished clip is saved; leftovers are reassembled on the next launch.
+ */
+export interface AudioChunkRecord {
+  id?: number;
+  clipId: Id;
+  documentId: Id;
+  pageId: Id | null;
+  mimeType: string;
+  seq: number;
+  /** Recorded milliseconds at the end of this chunk. */
+  elapsedMs: number;
+  data: ArrayBuffer;
+  createdAt: number;
+}
+
 export interface SettingsRecord {
   key: 'app';
   value: AppSettings;
@@ -36,6 +54,7 @@ export class NoteForgeDB extends Dexie {
   pdfs!: Table<PdfAsset, Id>;
   pdfData!: Table<PdfDataRecord, Id>;
   settings!: Table<SettingsRecord, string>;
+  audioChunks!: Table<AudioChunkRecord, number>;
 
   constructor(name = 'noteforge') {
     super(name);
@@ -49,6 +68,10 @@ export class NoteForgeDB extends Dexie {
       pdfs: 'id, documentId',
       pdfData: 'pdfId',
       settings: 'key',
+    });
+    // v2: crash-safe recordings.
+    this.version(2).stores({
+      audioChunks: '++id, clipId, documentId',
     });
   }
 }

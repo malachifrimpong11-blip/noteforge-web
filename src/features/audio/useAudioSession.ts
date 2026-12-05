@@ -67,6 +67,7 @@ export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVe
   const recorderRef = useRef<AudioRecorder | null>(null);
   const recordingClipId = useRef<Id | null>(null);
   const recordingPageId = useRef<Id | null>(null);
+  const chunkWrites = useRef<Promise<void>>(Promise.resolve());
   const [recordStatus, setRecordStatus] = useState<RecordStatus>('idle');
   const [recordElapsedMs, setRecordElapsedMs] = useState(0);
 
@@ -82,14 +83,37 @@ export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVe
     if (recordStatus !== 'idle') return;
     setRecordStatus('starting');
     playerRef.current?.pause();
-    const rec = new AudioRecorder();
+    const clipId = newId();
+    const pageId = getCurrentPageId();
+    let warned = false;
+    // Save each second of audio as it arrives, so a crash or a killed tab can't lose the recording.
+    const rec = new AudioRecorder({
+      onChunk: (blob, seq, elapsedMs) => {
+        chunkWrites.current = chunkWrites.current
+          .then(async () =>
+            storage.audio.appendChunk({
+              clipId,
+              documentId,
+              pageId,
+              mimeType: rec.mimeType,
+              seq,
+              elapsedMs,
+              data: await blob.arrayBuffer(),
+            }),
+          )
+          .catch((e: unknown) => {
+            if (warned) return;
+            warned = true;
+            show(`Recording is continuing, but backup to storage failed: ${e instanceof Error ? e.message : String(e)}`, 'error');
+          });
+      },
+    });
     rec
       .start()
       .then(() => {
-        const clipId = newId();
         recorderRef.current = rec;
         recordingClipId.current = clipId;
-        recordingPageId.current = getCurrentPageId();
+        recordingPageId.current = pageId;
         // Every stroke started from now on is stamped with its position in this clip.
         getEngine()?.setAudioStamp(() =>
           rec.clock.running ? { clipId, offsetMs: Math.round(rec.clock.elapsed(performance.now())) } : null,
@@ -102,7 +126,7 @@ export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVe
         setRecordStatus('idle');
         show(e instanceof Error ? e.message : 'Couldn’t start recording', 'error');
       });
-  }, [recordStatus, getEngine, getCurrentPageId, show]);
+  }, [recordStatus, getEngine, getCurrentPageId, show, storage, documentId]);
 
   const pauseRecording = useCallback(() => {
     recorderRef.current?.pause();
@@ -126,6 +150,8 @@ export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVe
       recordingClipId.current = null;
       getEngine()?.setAudioStamp(null);
       const result = await rec.stop();
+      // Let the last backup chunk land first; saving the clip then clears all of them.
+      await chunkWrites.current;
       const data = await result.blob.arrayBuffer();
       if (data.byteLength === 0) throw new Error('The recording was empty, so it wasn’t saved.');
       await storage.audio.save({
@@ -157,14 +183,22 @@ export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVe
     [],
   );
 
-  // Reloading or closing the tab would lose an in-progress recording.
+  // Reloading or closing the tab would cut the recording short (the backed-up part is
+  // recovered on the next launch). Also flush audio when iPadOS backgrounds the app.
   useEffect(() => {
     if (recordStatus !== 'recording' && recordStatus !== 'paused') return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
     };
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') recorderRef.current?.flush();
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
   }, [recordStatus]);
 
   const recorderLevel = useCallback(() => recorderRef.current?.level() ?? 0, []);

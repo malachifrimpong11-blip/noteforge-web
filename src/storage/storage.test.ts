@@ -354,6 +354,62 @@ describe('audio', () => {
   });
 });
 
+describe('crash-safe recordings', () => {
+  const chunk = (clipId: string, documentId: string, seq: number, text: string, elapsedMs: number) => ({
+    clipId,
+    documentId,
+    pageId: null,
+    mimeType: 'audio/mp4',
+    seq,
+    elapsedMs,
+    data: new TextEncoder().encode(text).buffer,
+  });
+
+  it('clears backup chunks once the finished clip is saved', async () => {
+    const doc = await s.documents.createNotebook();
+    await s.audio.appendChunk(chunk('c1', doc.id, 0, 'aa', 1000));
+    await s.audio.appendChunk(chunk('c1', doc.id, 1, 'bb', 2000));
+    await s.audio.save({ id: 'c1', documentId: doc.id, mimeType: 'audio/mp4', durationMs: 2000, data: new ArrayBuffer(4) });
+    expect(await s.db.audioChunks.count()).toBe(0);
+    expect(await s.audio.recoverOrphans()).toEqual([]);
+  });
+
+  it('rebuilds an interrupted recording from its chunks, in order, and relinks its ink', async () => {
+    const doc = await s.documents.createNotebook();
+    const stroke = makeStroke(doc.pageIds[0]!, doc.id, { audio: { clipId: 'lost', offsetMs: 1500 } });
+    await s.strokes.apply({ put: [stroke] });
+    // Chunks can land out of order; seq decides.
+    await s.audio.appendChunk(chunk('lost', doc.id, 1, 'world', 2000));
+    await s.audio.appendChunk(chunk('lost', doc.id, 0, 'hello ', 1000));
+    await s.audio.appendChunk(chunk('lost', doc.id, 2, '!', 2400));
+
+    const [clip] = await s.audio.recoverOrphans();
+    expect(clip).toMatchObject({ id: 'lost', documentId: doc.id, durationMs: 2400, mimeType: 'audio/mp4', sizeBytes: 12 });
+    expect(clip!.title).toContain('recovered');
+    const blob = await s.audio.getBlob('lost');
+    expect(await blob.text()).toBe('hello world!');
+    expect(await s.db.audioChunks.count()).toBe(0);
+    expect((await s.strokes.listForClip('lost')).map((x) => x.id)).toEqual([stroke.id]);
+  });
+
+  it('drops chunks whose clip was saved anyway or whose document is gone', async () => {
+    const doc = await s.documents.createNotebook();
+    await s.audio.save({ id: 'kept', documentId: doc.id, mimeType: 'audio/mp4', durationMs: 1, data: new ArrayBuffer(1) });
+    await s.audio.appendChunk(chunk('kept', doc.id, 9, 'late', 1)); // landed after the save
+    await s.audio.appendChunk(chunk('orphan', 'deleted-doc', 0, 'x', 1));
+    expect(await s.audio.recoverOrphans()).toEqual([]);
+    expect(await s.db.audioChunks.count()).toBe(0);
+    expect(await s.audio.listForDocument(doc.id)).toHaveLength(1);
+  });
+
+  it('deleting a document removes its pending chunks', async () => {
+    const doc = await s.documents.createNotebook();
+    await s.audio.appendChunk(chunk('c', doc.id, 0, 'x', 1));
+    await s.documents.delete(doc.id);
+    expect(await s.db.audioChunks.count()).toBe(0);
+  });
+});
+
 describe('settings', () => {
   it('returns defaults and merges partial updates', async () => {
     const initial = await s.settings.get();

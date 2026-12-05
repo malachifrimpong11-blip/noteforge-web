@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isStandalone } from '../../app/pwa';
 import type { LibrarySection } from '../../app/router';
+import { formatBytes, usageRatio, useStorageStatus } from '../../app/storageEstimate';
 import type { Folder, Id, NoteDocument } from '../../models/types';
 import { Icon } from '../../ui/Icon';
 import { buildFolderTree, folderPath, tagCounts, type FolderNode } from './selectors';
@@ -16,6 +18,8 @@ export function Sidebar({ section, folders, documents, onNavigate, onNewFolder }
   const tree = useMemo(() => buildFolderTree(folders), [folders]);
   const tags = useMemo(() => tagCounts(documents), [documents]);
   const activeFolderId = section.kind === 'folder' ? section.folderId : null;
+  const storage = useStorageStatus(documents.length + folders.length);
+  const ratio = usageRatio(storage);
   const [expanded, setExpanded] = useState<Set<Id>>(new Set());
 
   // Keep the active folder visible by expanding its ancestors.
@@ -145,6 +149,26 @@ export function Sidebar({ section, folders, documents, onNavigate, onNewFolder }
             })}
           </ul>
         </>
+      )}
+
+      {storage && (
+        <div className="sidebar__storage">
+          {ratio !== null && (
+            <div className={ratio > 0.8 ? 'storage-bar storage-bar--warn' : 'storage-bar'} aria-hidden="true">
+              <span style={{ width: `${Math.max(2, ratio * 100)}%` }} />
+            </div>
+          )}
+          <p>
+            {formatBytes(storage.usage)} used
+            {storage.quota > 0 ? ` of ${formatBytes(storage.quota)}` : ''}
+          </p>
+          {ratio !== null && ratio > 0.8 && <p className="sidebar__warn">Storage is nearly full.</p>}
+          {!storage.persisted && !isStandalone() && (
+            <p className="sidebar__hint">
+              Tip: add NoteForge to your Home Screen (Share › Add to Home Screen) so Safari keeps your notes safely.
+            </p>
+          )}
+        </div>
       )}
     </nav>
   );

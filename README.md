@@ -3,36 +3,82 @@
 An iPad-first, offline note-taking PWA: stylus handwriting on HTML5 Canvas, synced audio
 recording, PDF annotation, and local IndexedDB storage. Built with TypeScript, React and Vite.
 
-## Scripts
+## Getting started
 
-| Command             | What it does                                       |
-| ------------------- | -------------------------------------------------- |
-| `npm run dev`       | Dev server, exposed on the LAN (`--host`)          |
-| `npm run dev:https` | Same over HTTPS (self-signed), needed for the mic on an iPad |
-| `npm run build`     | Typecheck, then production build into `dist/`      |
-| `npm run preview`   | Serve the production build                         |
-| `npm run typecheck` | `tsc --noEmit` only                                |
-| `npm test`          | Vitest unit tests (IndexedDB via `fake-indexeddb`) |
+Requires a current Node.js (22 or newer; developed on Node 26).
+
+```bash
+npm install
+npm run dev        # http://localhost:5173 (also printed: a Network URL for other devices)
+npm test           # unit + UI tests (Vitest)
+npm run build      # typecheck (app, tooling, service worker) + production build in dist/
+```
+
+| Command                 | What it does                                                       |
+| ----------------------- | ------------------------------------------------------------------ |
+| `npm run dev`           | Dev server, exposed on the LAN (`--host`)                          |
+| `npm run dev:https`     | Same over HTTPS with a self-signed certificate (mic on iPad)       |
+| `npm run build`         | Typecheck everything, then build into `dist/`                      |
+| `npm run preview`       | Serve the production build (service worker active on localhost)   |
+| `npm run preview:https` | Production build over self-signed HTTPS, for trying it on an iPad  |
+| `npm run typecheck`     | `tsc` for the app, the Vite tooling and the service worker         |
+| `npm test`              | Vitest (IndexedDB via `fake-indexeddb`, UI via Testing Library)    |
+
+## Using it on an iPad
+
+**Quick try on your Wi-Fi.** On the Mac run `npm run dev:https`, then open the printed
+`https://<mac-ip>:5173` Network address in Safari on the iPad (same network). Safari warns
+about the self-signed certificate: tap *Show Details → visit this website*. Everything works,
+including the microphone. Plain `npm run dev` also works for drawing, but not for recording,
+because the mic requires HTTPS.
+
+**Install it.** In Safari: Share › *Add to Home Screen*. It opens full screen like an app,
+and iPadOS treats its storage as persistent (a Safari tab's site data can be cleared after
+about 7 days without use; the sidebar shows a reminder when storage isn't persistent).
+
+**Offline use needs a real certificate.** Safari only runs the service worker on a trusted
+HTTPS origin, so offline mode doesn't work from the self-signed dev certificate. Deploy
+`dist/` to any static host with HTTPS (Netlify, Vercel, Cloudflare Pages, GitHub Pages…):
+
+```bash
+npm run build      # then upload dist/; no server config needed (hash routing)
+```
+
+Open that URL on the iPad, add it to the Home Screen, and it works offline: the app shell,
+all code, pdf.js fonts and decoders are precached, and your notes live in IndexedDB on the
+device. New versions download in the background and show a *Reload* banner; nothing
+updates mid-note.
 
 ## Layout
 
 ```
 src/
-  app/          App root, hash router, storage context, toasts
-  models/       Domain types, ids, paper sizes, defaults, stroke codec (no I/O)
-  storage/      Dexie schema + one repository per entity, typed errors
-  ui/           Shared UI: icons, modal, prompt/confirm dialogs, action menu
-  features/library/   Sidebar, grid/list, folders, tags, recents, search
-  features/document/  Editor screen: toolbars, page strip, selection bar
+  app/                App root, hash router, storage context, toasts, PWA hooks
+  models/             Domain types, ids, paper sizes, defaults, stroke codec (no I/O)
+  storage/            Dexie schema + one repository per entity, typed errors
+  ui/                 Icons, modal, dialogs, action menu, long-press hook
+  features/library/   Sidebar, grid/list, folders, tags, recents, search, PDF import
+  features/document/  Editor screen: toolbars, page strip, selection bar, export menu
   features/canvas/    Ink engine (framework-free): camera, renderer, tools, undo
   features/audio/     Recorder, player, stroke/audio sync, recording + playback bars
   features/pdf/       pdf.js import + page bitmaps, pdf-lib export, PNG export
-tools/          Vite plugin serving pdf.js fonts/CMaps/WASM (dev) and copying them (build)
-  test/         Vitest setup and fixtures
-  styles/       Global CSS (iPad tap targets, safe areas)
-  -- planned --
-public/         manifest.webmanifest, icons (service worker lands in step 6)
+  sw/                 Service worker and its (tested) routing/precache logic
+  test/               Vitest setup and fixtures
+  styles/             Global CSS (iPad tap targets, safe areas)
+tools/                Vite plugins: pdf.js data files, service worker build + precache list
+public/               Web app manifest, SVG and PNG icons (incl. Apple touch icon)
 ```
+
+## iPad details
+
+- Apple Pencil draws; fingers scroll/zoom by default (*Pen only*). Palms are ignored while
+  the Pencil is down. Two-finger tap = undo, three-finger tap = redo.
+- Long-press a notebook or folder (or right-click with a trackpad) for its actions menu.
+- Inputs use 16px+ text so Safari doesn't zoom on focus; tap targets are at least 44px;
+  layouts adapt to portrait, landscape and Split View (sidebar becomes an overlay below 900px).
+- Recordings are backed up to IndexedDB every second while recording. If Safari is killed
+  or the iPad restarts mid-lecture, the recording is rebuilt on the next launch and its
+  ink links up again.
 
 ## Ink engine
 
@@ -114,16 +160,20 @@ device pixel ratio are applied only when drawing, so strokes stay locked to the 
 | `audioData`  | `clipId`  | `ArrayBuffer` (not Blob, to avoid WebKit IndexedDB Blob bugs)        |
 | `pdfs`       | `id`      | Imported PDF metadata; bytes live in `pdfData`                       |
 | `settings`   | `key`     | Pen-only mode, tool presets, library view                            |
+| `audioChunks`| `++id`    | One-second backup pieces of an in-progress recording (schema v2)     |
 
 **Audio sync.** Each point's `t` is ms since its stroke began. A stroke written while
 recording carries `audio: { clipId, offsetMs }`, where `offsetMs` is the clip position at which
 the stroke began. So a point plays at `offsetMs + t`. The recorder allocates the clip id when
 recording starts, so strokes can be stamped before the audio is saved.
 
-## Notes for iPad testing
+## Known limitations
 
-Drawing works over plain `npm run dev`. Microphone access (and later the service worker)
-needs a secure context, which `http://<lan-ip>` is not, so use `npm run dev:https` and open
-the `https://<lan-ip>:5173` Network address on the iPad. Safari warns about the self-signed
-certificate the first time: choose *Show Details → visit this website*. `newId()` falls back
-to `getRandomValues` so ids work in either mode.
+- Notes stay on the device (IndexedDB). There is no sync or cloud backup; export PDFs to
+  keep copies. Clearing Safari website data deletes them.
+- Undo history lasts for one editing session (it isn't saved).
+- Typed text, shapes, images and stickers aren't supported; this is an ink-first app.
+- PDF forms, links and annotations made in other apps are shown (flattened by pdf.js)
+  but not editable. Password-protected PDFs can't be imported.
+- Very large documents keep all of their ink in memory while open (fine for hundreds of
+  pages of handwriting; not tuned for tens of thousands of strokes per page).
