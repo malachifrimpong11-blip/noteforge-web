@@ -23,7 +23,7 @@ import {
 } from 'pdf-lib';
 import type { Id, Page, Stroke } from '../../models/types';
 import { HIGHLIGHTER_ALPHA } from '../canvas/renderer';
-import { capsuleHull, penCircles, smoothPoints, type Circle } from '../canvas/strokeGeometry';
+import { radiusAt, smoothPoints, type Circle } from '../canvas/strokeGeometry';
 import { templateGeometry, TEMPLATE_STYLE } from '../canvas/templates';
 import { viewToUser, type Matrix } from './viewport';
 
@@ -162,18 +162,12 @@ export function strokeOps(s: Stroke): PDFOperator[] {
   if (s.points.length === 0) return [];
 
   if (s.tool === 'pen') {
-    const circles = penCircles(s.points, s.width);
-    const ops: PDFOperator[] = [setFillingRgbColor(r, g, b)];
-    for (const c of circles) append(ops, circleOps(c));
-    for (let i = 0; i < circles.length - 1; i++) {
-      const hull = capsuleHull(circles[i]!, circles[i + 1]!);
-      if (!hull) continue;
-      ops.push(moveTo(hull[0]!.x, hull[0]!.y));
-      for (let k = 1; k < hull.length; k++) ops.push(lineTo(hull[k]!.x, hull[k]!.y));
-      ops.push(closePath());
+    if (s.points.length === 1) {
+      const p = s.points[0]!;
+      const radius = radiusAt('pen', s.width, p.pressure);
+      return [setFillingRgbColor(r, g, b), ...circleOps({ x: q(p.x), y: q(p.y), r: q(radius) }), fill()];
     }
-    ops.push(fill());
-    return ops;
+    return penLineOps(s, r, g, b);
   }
 
   if (s.points.length === 1) {
@@ -183,12 +177,44 @@ export function strokeOps(s: Stroke): PDFOperator[] {
   const dense = smoothPoints(s.points, 1.5);
   const ops: PDFOperator[] = [
     setStrokingRgbColor(r, g, b),
-    setLineWidth(s.width),
+    setLineWidth(q(s.width)),
     setLineCap(LineCapStyle.Round),
     setLineJoin(LineJoinStyle.Round),
-    moveTo(dense[0]!.x, dense[0]!.y),
+    moveTo(q(dense[0]!.x), q(dense[0]!.y)),
   ];
-  for (let i = 1; i < dense.length; i++) ops.push(lineTo(dense[i]!.x, dense[i]!.y));
+  for (let i = 1; i < dense.length; i++) ops.push(lineTo(q(dense[i]!.x), q(dense[i]!.y)));
+  ops.push(strokePath());
+  return ops;
+}
+
+/** Rounds to 1/100 pt: invisible on paper, and keeps PDF number text short. */
+function q(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+/**
+ * Pressure-sensitive pen ink as compact PDF: the stroke's centre line, drawn
+ * with round caps and joins, split into runs wherever the pressure-based width
+ * changes by more than one step. Each run starts where the previous ended, and
+ * the round caps hide the joins. About 1 operator per point, versus ~10 for
+ * the circle-and-hull outline the screen uses, so pages stay small.
+ */
+function penLineOps(s: Stroke, r: number, g: number, b: number): PDFOperator[] {
+  const dense = smoothPoints(s.points, Math.max(1, s.width * 0.5));
+  const step = Math.max(0.05, s.width * 0.08);
+  const widthAt = (pressure: number) => Math.max(step, Math.round((2 * radiusAt('pen', s.width, pressure)) / step) * step);
+  const ops: PDFOperator[] = [setStrokingRgbColor(r, g, b), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)];
+  let width = widthAt(dense[0]!.pressure);
+  ops.push(setLineWidth(q(width)), moveTo(q(dense[0]!.x), q(dense[0]!.y)));
+  for (let i = 1; i < dense.length; i++) {
+    const p = dense[i]!;
+    ops.push(lineTo(q(p.x), q(p.y)));
+    const next = widthAt(p.pressure);
+    if (next !== width && i < dense.length - 1) {
+      ops.push(strokePath(), setLineWidth(q(next)), moveTo(q(p.x), q(p.y)));
+      width = next;
+    }
+  }
   ops.push(strokePath());
   return ops;
 }

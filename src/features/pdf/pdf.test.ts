@@ -102,9 +102,13 @@ describe('export helpers', () => {
       { x: 30, y: 10, pressure: 0.8, t: 16 },
     ];
     const names = (s: Stroke) => strokeOps(s).map((o) => o.toString().trim().split(/\s+/).pop());
+    // Pen: compact variable-width centre line (stroked runs), not filled outlines.
     const pen = names(stroke('a', pts, 'pen'));
-    expect(pen).toContain('f'); // fill
-    expect(pen).toContain('c'); // Bézier circles
+    expect(pen).toContain('S'); // stroke
+    expect(pen).toContain('w'); // line width follows pressure
+    expect(pen).not.toContain('c');
+    // A single tap of the pen is a filled dot.
+    expect(names(stroke('dot', [pts[0]!], 'pen'))).toContain('f');
     const marker = names(stroke('b', pts, 'monoline'));
     expect(marker).toContain('S'); // stroke
     expect(marker).toContain('J'); // round cap
@@ -207,8 +211,18 @@ describe('exportDocumentPdf', () => {
     });
     const out = await PDFDocument.load(bytes);
     expect(out.getPageCount()).toBe(1);
-    expect(bytes.length).toBeGreaterThan(100_000);
+    // Compact ink: a packed page plus a 20,000-point scribble stays well under a few MB.
+    expect(bytes.length).toBeLessThan(3_000_000);
   }, 60_000);
+
+  it('varies pen line width with pressure', () => {
+    const pts = Array.from({ length: 40 }, (_, i) => ({ x: i * 4, y: 0, pressure: i < 20 ? 0.1 : 1, t: i * 10 }));
+    const widths = strokeOps(stroke('p', pts, 'pen'))
+      .map((o) => o.toString().trim())
+      .filter((t) => t.endsWith(' w'))
+      .map((t) => Number(t.split(/\s+/)[0]));
+    expect(Math.max(...widths)).toBeGreaterThan(Math.min(...widths) * 3);
+  });
 
   it('embeds uploaded images as full pages under the ink', async () => {
     const png = Uint8Array.from(
