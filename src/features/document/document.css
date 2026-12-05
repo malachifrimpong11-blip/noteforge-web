@@ -1,0 +1,17 @@
+.doc-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.doc-screen__body {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+
+.doc-screen__placeholder {
+  text-align: center;
+  padding: 24px;
+}

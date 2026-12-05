@@ -17,18 +17,25 @@ recording, PDF annotation, and local IndexedDB storage. Built with TypeScript, R
 
 ```
 src/
-  app/          React shell and the app-wide storage instance
+  app/          App root, hash router, storage context, toasts
   models/       Domain types, ids, paper sizes, defaults, stroke codec (no I/O)
   storage/      Dexie schema + one repository per entity, typed errors
+  ui/           Shared UI: icons, modal, prompt/confirm dialogs, action menu
+  features/library/   Sidebar, grid/list, folders, tags, recents, search
+  features/document/  Document screen (canvas lands here in step 3)
   test/         Vitest setup and fixtures
   styles/       Global CSS (iPad tap targets, safe areas)
   -- planned --
-  features/library/   Sidebar, grid/list, folders, tags, recents        (step 2)
   features/canvas/    Pointer Events ink engine, tools, templates, undo  (step 3)
   features/audio/     MediaRecorder capture, Web Audio playback, sync    (step 4)
   features/pdf/       pdfjs-dist render, ink overlay, pdf-lib export     (step 5)
 public/         manifest.webmanifest, icons (service worker lands in step 6)
 ```
+
+## Routing
+
+Hash routes (`#/`, `#/folder/<id>`, `#/recents`, `#/tag/<tag>`, `#/doc/<id>`) keep the build a
+static bundle that any host can serve, and give the iPad back-swipe for free.
 
 ## Data model
 
