@@ -81,6 +81,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingPage = useRef<Id | null>(null);
   const inkTapRef = useRef<(pageId: Id, point: Point, radius: number) => void>(() => undefined);
+  const penDetectedRef = useRef<() => void>(() => undefined);
 
   const [engineState, setEngineState] = useState<EngineState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -116,6 +117,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
       onState: setEngineState,
       onCommit: persist,
       onInkTap: (pageId, point, radius) => inkTapRef.current(pageId, point, radius),
+      onPenDetected: () => penDetectedRef.current(),
     });
     engineRef.current = engine;
     // Handy for debugging in the console and for scripted browser checks.
@@ -369,6 +371,14 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [engineState?.pageIndex, audio]);
 
+  // First Apple Pencil touch: unless the user chose a mode, switch to pen-only so a
+  // resting palm or finger can't draw, and say so.
+  penDetectedRef.current = () => {
+    if (settings.penOnlyChosen || settings.penOnly) return;
+    void updateSettings({ penOnly: true, penOnlyChosen: true });
+    show('Apple Pencil detected: fingers now scroll and zoom. Tap ✋ to draw with fingers too.');
+  };
+
   // ---- tool settings ----------------------------------------------------------
 
   const updatePreset = (patch: { color?: string; width?: number }) => {
@@ -412,7 +422,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
           void run(() => storage.documents.update(doc.id, { layout: doc.layout === 'paged' ? 'continuous' : 'paged' }))
         }
         onTogglePenOnly={() => {
-          void updateSettings({ penOnly: !settings.penOnly });
+          void updateSettings({ penOnly: !settings.penOnly, penOnlyChosen: true });
           show(settings.penOnly ? 'Finger drawing on: two fingers to scroll and zoom' : 'Pen only: fingers scroll and zoom');
         }}
         onZoom={(f) => engineRef.current?.zoomBy(f)}

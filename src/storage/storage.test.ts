@@ -488,13 +488,29 @@ describe('crash-safe recordings', () => {
 describe('settings', () => {
   it('returns defaults and merges partial updates', async () => {
     const initial = await s.settings.get();
-    expect(initial.penOnly).toBe(true);
+    // Fingers draw until an Apple Pencil is used or the user picks a mode.
+    expect(initial.penOnly).toBe(false);
+    expect(initial.penOnlyChosen).toBe(false);
 
     await s.settings.update({ penOnly: false, libraryView: 'list' });
     const next = await s.settings.get();
     expect(next.penOnly).toBe(false);
     expect(next.libraryView).toBe('list');
     expect(next.toolPresets.highlighter.tool).toBe('highlighter');
+  });
+});
+
+describe('settings migration', () => {
+  it('gives settings saved before the pen-only choice existed the new finger-drawing default', async () => {
+    const old = { ...(await s.settings.get()), penOnly: true } as Record<string, unknown>;
+    delete old.penOnlyChosen;
+    await s.db.settings.put({ key: 'app', value: old as never });
+    expect(await s.settings.get()).toMatchObject({ penOnly: false, penOnlyChosen: false });
+  });
+
+  it('keeps a mode the user chose', async () => {
+    await s.settings.update({ penOnly: true, penOnlyChosen: true });
+    expect(await s.settings.get()).toMatchObject({ penOnly: true, penOnlyChosen: true });
   });
 });
 

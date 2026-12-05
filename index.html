@@ -20,6 +20,48 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Self-repair: if the app's code can't load (e.g. a stale offline copy after an
+      // update), clear NoteForge's cached app files and reload once. Notes live in
+      // IndexedDB and are never touched.
+      (function () {
+        var KEY = 'noteforge-repair';
+        function repair() {
+          // Offline, the cached copy is the only copy: never clear it then.
+          if (navigator.onLine === false) return;
+          try {
+            if (sessionStorage.getItem(KEY)) return;
+            sessionStorage.setItem(KEY, String(Date.now()));
+          } catch (e) {
+            return;
+          }
+          var jobs = [];
+          if (window.caches) {
+            jobs.push(caches.keys().then(function (names) {
+              return Promise.all(names.filter(function (n) { return n.indexOf('noteforge-') === 0; }).map(function (n) { return caches.delete(n); }));
+            }));
+          }
+          if (navigator.serviceWorker) {
+            jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }));
+          }
+          Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+        }
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) repair();
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var msg = String((e && e.reason && (e.reason.message || e.reason)) || '');
+          if (/dynamically imported module|Importing a module script failed|module script/i.test(msg)) repair();
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.childElementCount === 0) repair();
+        }, 10000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -28,9 +28,16 @@ export class SettingsRepo {
 }
 
 function mergeSettings(stored: Partial<AppSettings> | undefined): AppSettings {
-  return {
+  const merged: AppSettings = {
     ...DEFAULT_SETTINGS,
     ...stored,
     toolPresets: { ...DEFAULT_SETTINGS.toolPresets, ...stored?.toolPresets },
   };
+  // Settings saved before penOnlyChosen existed carried the old "pen only" default
+  // without the user picking it; give them the new default (fingers draw until a Pencil is used).
+  if (stored && stored.penOnlyChosen === undefined) {
+    merged.penOnly = DEFAULT_SETTINGS.penOnly;
+    merged.penOnlyChosen = false;
+  }
+  return merged;
 }

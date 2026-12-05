@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Page, Stroke, StrokePoint } from '../../models/types';
 import { safeFileName } from './download';
 import { exportDocumentPdf, hexToRgb, strokeOps } from './exportPdf';
-import { hasPdfHeader, MAX_PDF_BYTES, precheckPdf, reasonForPdfJsError } from './importPdf';
+import { hasPdfHeader, MAX_PDF_BYTES, pdfImportError, precheckPdf, reasonForPdfJsError } from './importPdf';
 import { MAX_BITMAP_PIXELS, renderScale } from './PdfPageRenderer';
 import { apply, invert, viewportTransform, viewSize, viewToUser, type Matrix } from './viewport';
 
@@ -21,6 +21,10 @@ describe('PDF validation', () => {
     expect(precheckPdf(enc('%PDF-1.7 tiny but plausible').buffer)).toBeNull();
     expect(precheckPdf(enc('hello').buffer)).toBe('not-pdf');
     expect(precheckPdf({ byteLength: MAX_PDF_BYTES + 1 } as ArrayBuffer)).toBe('too-large');
+  });
+
+  it('has a distinct message for when the PDF viewer itself can’t load', () => {
+    expect(pdfImportError('viewer').message).toMatch(/PDF viewer couldn’t load/);
   });
 
   it('maps pdf.js failures to user-facing reasons', () => {

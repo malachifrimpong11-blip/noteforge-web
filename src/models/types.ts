@@ -191,6 +191,11 @@ export interface ToolPreset {
 export interface AppSettings {
   /** When true only `pointerType === "pen"` draws; fingers pan and zoom. */
   penOnly: boolean;
+  /**
+   * Whether the user has picked pen-only/finger drawing themselves. Until they
+   * do, fingers draw, and the first Apple Pencil touch switches to pen-only.
+   */
+  penOnlyChosen: boolean;
   sidebarCollapsed: boolean;
   libraryView: 'grid' | 'list';
   colorPresets: string[];

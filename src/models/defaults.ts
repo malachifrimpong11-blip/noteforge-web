@@ -5,7 +5,9 @@ export const COVER_COLORS = ['#3b6ef5', '#e5484d', '#30a46c', '#f5a524', '#8e4ec
 export const DEFAULT_COLOR_PRESETS = ['#1f2430', '#3b6ef5', '#e5484d', '#30a46c', '#f5a524', '#8e4ec6'];
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  penOnly: true,
+  // Fingers draw until an Apple Pencil is used (see penOnlyChosen).
+  penOnly: false,
+  penOnlyChosen: false,
   sidebarCollapsed: false,
   libraryView: 'grid',
   colorPresets: DEFAULT_COLOR_PRESETS,

@@ -1,7 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Id, Page } from '../../models/types';
 import type { BackgroundProvider } from '../canvas/renderer';
-import { openPdf } from './pdfjs';
+import { openPdf, PdfViewerUnavailableError } from './pdfjs';
 
 /** Safari refuses canvases above ~16.7M pixels. */
 export const MAX_BITMAP_PIXELS = 16_000_000;
@@ -33,6 +33,8 @@ export class PdfPageRenderer {
   private readonly docs = new Map<Id, Promise<PDFDocumentProxy>>();
   private readonly bitmaps = new Map<string, Bitmap>();
   private readonly wanted = new Map<string, { page: Page; scale: number }>();
+  /** PDFs (by id) that failed to open; not retried until the editor is reopened. */
+  private readonly failed = new Set<Id>();
   private timer = 0;
   private busy = false;
   private disposed = false;
@@ -47,6 +49,7 @@ export class PdfPageRenderer {
   /** The engine's background provider: returns the best bitmap now and schedules a sharper one if needed. */
   readonly provider: BackgroundProvider = (page, pixelsPerPoint) => {
     if (page.background.kind !== 'pdf') return null;
+    if (this.failed.has(page.background.pdfId)) return null;
     const key = keyFor(page);
     const scale = renderScale(pixelsPerPoint, page.width, page.height);
     const bmp = this.bitmaps.get(key);
@@ -106,7 +109,17 @@ export class PdfPageRenderer {
           this.onUpdate();
         } catch (e) {
           console.error(e);
-          this.onError('Couldn’t render a PDF page.');
+          const pdfId = job.page.background.pdfId;
+          if (!this.failed.has(pdfId)) {
+            this.failed.add(pdfId);
+            // Drop queued pages of the same PDF; one message is enough.
+            for (const [k, j] of this.wanted) if (j.page.background.kind === 'pdf' && j.page.background.pdfId === pdfId) this.wanted.delete(k);
+            this.onError(
+              e instanceof PdfViewerUnavailableError
+                ? e.message
+                : 'This PDF couldn’t be displayed on this device. You can still write on its pages.',
+            );
+          }
         }
       }
     } finally {

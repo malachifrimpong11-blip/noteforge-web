@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cacheName, precacheList, routeFor, RUNTIME_CACHE, staleCaches, versionHash } from './routing';
+import { cacheName, missingShellAssets, precacheList, routeFor, RUNTIME_CACHE, shellReferences, staleCaches, versionHash } from './routing';
 
 const origin = 'https://notes.example';
 const precached = new Set(['/', '/index.html', '/assets/index-abc.js']);
@@ -63,5 +63,32 @@ describe('precache list', () => {
     expect(versionHash(['/a-2.js'])).not.toBe(a);
     const current = cacheName(a);
     expect(staleCaches([cacheName('old'), current, RUNTIME_CACHE, 'someone-else'], current)).toEqual([cacheName('old')]);
+  });
+});
+
+describe('offline copy consistency', () => {
+  const html = `<!doctype html><html><head>
+    <link rel="manifest" href="/app/manifest.webmanifest" />
+    <link rel="icon" href="/app/icons/icon.svg" />
+    <script type="module" crossorigin src="/app/assets/index-NEW.js"></script>
+    <link rel="modulepreload" href="/app/assets/vendor-NEW.js">
+    <link rel="stylesheet" href="/app/assets/index-NEW.css">
+    <script>/* inline self-repair */</script>
+    <a href="https://example.com/x.js">x</a>
+  </head></html>`;
+
+  it('lists the built files a page refers to', () => {
+    expect(shellReferences(html, '/app/')).toEqual(['/app/assets/index-NEW.css', '/app/assets/index-NEW.js', '/app/assets/vendor-NEW.js']);
+  });
+
+  it('accepts a page whose code is all in the precache, and rejects a page from another build', () => {
+    const current = new Set(['/app/assets/index-NEW.js', '/app/assets/vendor-NEW.js', '/app/assets/index-NEW.css']);
+    expect(missingShellAssets(html, current, '/app/')).toEqual([]);
+    const stale = html.replace(/NEW/g, 'OLD');
+    expect(missingShellAssets(stale, current, '/app/')).toEqual([
+      '/app/assets/index-OLD.css',
+      '/app/assets/index-OLD.js',
+      '/app/assets/vendor-OLD.js',
+    ]);
   });
 });

@@ -5,6 +5,14 @@ import { rectsIntersect, visibleDocRect } from './camera';
 import { capsuleHull, penCircles, smoothPoints } from './strokeGeometry';
 import { templateGeometry, TEMPLATE_STYLE } from './templates';
 
+const reported = new Set<string>();
+/** Logs a rendering problem once instead of every frame. */
+export function reportOnce(key: string, e: unknown): void {
+  if (reported.has(key)) return;
+  reported.add(key);
+  console.error(`NoteForge rendering problem (${key}):`, e);
+}
+
 /** Opacity used when compositing the highlighter layer over the page. */
 export const HIGHLIGHTER_ALPHA = 0.38;
 
@@ -123,8 +131,13 @@ export function drawPageBackground(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, page.width, page.height);
   if (page.background.kind === 'pdf' || page.background.kind === 'image') {
-    const img = background?.(page, pixelsPerPoint);
-    if (img) ctx.drawImage(img, 0, 0, page.width, page.height);
+    // A broken or not-yet-ready background must never stop the ink being drawn.
+    try {
+      const img = background?.(page, pixelsPerPoint);
+      if (img) ctx.drawImage(img, 0, 0, page.width, page.height);
+    } catch (e) {
+      reportOnce('background', e);
+    }
     return;
   }
   const t = templatePaths(page);

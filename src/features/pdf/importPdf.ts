@@ -1,6 +1,6 @@
-import { openPdf } from './pdfjs';
+import { loadPdfJs, openPdf, PdfViewerUnavailableError } from './pdfjs';
 
-export type PdfImportReason = 'not-pdf' | 'too-large' | 'password' | 'corrupt' | 'empty';
+export type PdfImportReason = 'not-pdf' | 'too-large' | 'password' | 'corrupt' | 'empty' | 'viewer';
 
 export class PdfImportError extends Error {
   constructor(
@@ -21,6 +21,7 @@ const MESSAGES: Record<PdfImportReason, string> = {
   password: 'That PDF is password-protected. Remove the password and import it again.',
   corrupt: 'That PDF looks damaged and couldn’t be opened.',
   empty: 'That PDF has no pages.',
+  viewer: new PdfViewerUnavailableError().message,
 };
 
 export function pdfImportError(reason: PdfImportReason): PdfImportError {
@@ -62,6 +63,12 @@ export interface PdfInfo {
 export async function readPdfInfo(data: ArrayBuffer): Promise<PdfInfo> {
   const pre = precheckPdf(data);
   if (pre) throw pdfImportError(pre);
+  // Separate "the viewer didn't load" from "this file is broken" so the message is right.
+  try {
+    await loadPdfJs();
+  } catch {
+    throw pdfImportError('viewer');
+  }
   let doc;
   try {
     doc = await openPdf(data);

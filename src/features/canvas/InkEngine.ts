@@ -23,7 +23,7 @@ import {
 import { applyChange, diffStrokes, History, inverseChange, isEmptyChange, type PageChange } from './history';
 import { eraseFromStroke, strokeHitBySweep, strokesBounds, strokesInLasso, translateStroke } from './hitTest';
 import { pointerRole, tapShortcut, type PointerRole } from './inputPolicy';
-import { drawLiveStrokes, drawScene, type BackgroundProvider } from './renderer';
+import { drawLiveStrokes, drawScene, reportOnce, type BackgroundProvider } from './renderer';
 import { dedupePoints, smoothInput, syntheticPressure } from './strokeGeometry';
 
 /** `seek` turns taps on ink into audio jumps (used while a recording is open). */
@@ -64,6 +64,8 @@ export interface EngineOptions {
   onState: (state: EngineState) => void;
   /** Every ink edit (draw, erase, move, undo...) for persistence. */
   onCommit: (change: PageChange) => void;
+  /** The first time an Apple Pencil (pointerType "pen") touches the canvas. */
+  onPenDetected?: () => void;
   /** With the `seek` tool: a tap at a page point; `radius` is a finger-sized hit radius in points. */
   onInkTap?: (pageId: Id, point: Point, radius: number) => void;
 }
@@ -141,6 +143,7 @@ export class InkEngine {
   private active: ActiveTool | null = null;
   private nav: NavGesture | null = null;
   private penDownCount = 0;
+  private penSeen = false;
   private lastPenUp = -Infinity;
   private tap: { fingers: number; start: number; maxMove: number } | null = null;
   private inertia: { vx: number; vy: number; last: number } | null = null;
@@ -359,6 +362,10 @@ export class InkEngine {
 
     if (e.pointerType === 'pen') {
       this.penDownCount++;
+      if (!this.penSeen) {
+        this.penSeen = true;
+        this.opts.onPenDetected?.();
+      }
       // Palm rejection: a palm that touched down first must not pan or draw.
       this.dropTouches();
     }
@@ -876,7 +883,8 @@ export class InkEngine {
       const ctx = this.base.getContext('2d');
       const hidden = this.hiddenIds();
       if (ctx) {
-        drawScene(ctx, {
+        try {
+          drawScene(ctx, {
           camera: this.camera,
           view: this.view,
           dpr: this.dpr,
@@ -886,12 +894,19 @@ export class InkEngine {
           ...(hidden ? { hidden } : {}),
           ...(this.opacity ? { opacity: this.opacity } : {}),
           ...(this.background ? { background: this.background } : {}),
-        });
+          });
+        } catch (e) {
+          reportOnce('scene', e);
+        }
       }
     }
     if (this.liveDirty) {
       this.liveDirty = false;
-      this.drawLive();
+      try {
+        this.drawLive();
+      } catch (e) {
+        reportOnce('live', e);
+      }
     }
     this.emitState();
   }

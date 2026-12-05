@@ -72,3 +72,24 @@ export function versionHash(files: readonly string[]): string {
   }
   return h.toString(16).padStart(8, '0');
 }
+
+/**
+ * Built files an index.html refers to (scripts, styles, preloads, icons...),
+ * as absolute paths under `base`. Used to check that a cached page and the
+ * cached code belong to the same build.
+ */
+export function shellReferences(html: string, base = '/'): string[] {
+  const out = new Set<string>();
+  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*["']([^"'#?]+)/gi)) {
+    const ref = m[1]!;
+    if (/^[a-z]+:/i.test(ref) || ref.startsWith('//')) continue; // other origins, data: URLs
+    const path = ref.startsWith('/') ? ref : base + ref.replace(/^\.\//, '');
+    if (path.startsWith(`${base}assets/`)) out.add(path);
+  }
+  return [...out].sort();
+}
+
+/** Referenced build files missing from the precache; empty means the page and code match. */
+export function missingShellAssets(html: string, precached: ReadonlySet<string>, base = '/'): string[] {
+  return shellReferences(html, base).filter((p) => !precached.has(p));
+}

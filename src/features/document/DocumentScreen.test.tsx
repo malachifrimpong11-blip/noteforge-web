@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
@@ -63,8 +63,25 @@ describe('Document editor', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to continuous scrolling' }));
     await waitFor(async () => expect((await storage.documents.get(doc.id)).layout).toBe('continuous'));
 
-    await user.click(screen.getByRole('button', { name: /Pen only/ }));
-    await waitFor(async () => expect((await storage.settings.get()).penOnly).toBe(false));
+    // Fingers draw by default; choosing pen-only sticks.
+    await user.click(screen.getByRole('button', { name: /Finger drawing on/ }));
+    await waitFor(async () => expect(await storage.settings.get()).toMatchObject({ penOnly: true, penOnlyChosen: true }));
+  });
+
+  it('switches to pen-only the first time an Apple Pencil touches the page', async () => {
+    await openNotebook();
+    fireEvent.pointerDown(screen.getByLabelText('Page canvas'), { pointerType: 'pen', pointerId: 5, button: 0 });
+    expect(await screen.findByText(/Apple Pencil detected/)).toBeTruthy();
+    await waitFor(async () => expect(await storage.settings.get()).toMatchObject({ penOnly: true, penOnlyChosen: true }));
+  });
+
+  it('never overrides a mode the user chose', async () => {
+    await storage.settings.update({ penOnly: false, penOnlyChosen: true });
+    await openNotebook();
+    fireEvent.pointerDown(screen.getByLabelText('Page canvas'), { pointerType: 'pen', pointerId: 6, button: 0 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.queryByText(/Apple Pencil detected/)).toBeNull();
+    expect((await storage.settings.get()).penOnly).toBe(false);
   });
 
   it('changes tool, colour and size, persisting the tool preset', async () => {

@@ -98,7 +98,12 @@ export async function prepareFile(
       const info = await readPdfInfo(data);
       return { kind: 'pdf', fileName: file.name, data, pages: info.pages };
     } catch (e) {
-      const message = e instanceof PdfImportError ? e.message.replace(/^That (file|PDF)/, `“${file.name}”`) : 'Couldn’t read that PDF.';
+      const message =
+        e instanceof PdfImportError
+          ? e.reason === 'viewer'
+            ? e.message
+            : e.message.replace(/^That (file|PDF)/, `“${file.name}”`)
+          : 'Couldn’t read that PDF.';
       throw new UploadError(file.name, message);
     }
   }

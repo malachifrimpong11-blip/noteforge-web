@@ -8,41 +8,31 @@ export function isStandalone(): boolean {
 
 /**
  * Registers the service worker (production builds only) and reports when a new
- * version has been downloaded. The new version waits until the user chooses to
- * reload, so an update never interrupts writing or a recording.
+ * version has taken over. New versions install and activate on their own; the
+ * open page keeps running the version it started with (the server keeps older
+ * builds' files), and the user reloads when convenient, so an update never
+ * interrupts writing or a recording.
  */
 export function useServiceWorkerUpdate(): { updateReady: boolean; applyUpdate: () => void } {
-  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const [updateReady, setUpdateReady] = useState(false);
 
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-    let reloading = false;
-    // On a first visit the new worker claims the page too; that's not an update, so
-    // only reload when an older version was already running this page.
+    // On a first visit the worker claims the page too; that isn't an update.
     const hadController = !!navigator.serviceWorker.controller;
     const onControllerChange = () => {
-      if (reloading || !hadController) return;
-      reloading = true;
-      window.location.reload();
+      if (hadController) setUpdateReady(true);
     };
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
+    let onVisible: (() => void) | null = null;
     void navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`)
       .then((reg) => {
-        // An update only matters if a previous version already controls the page.
-        const offer = (w: ServiceWorker | null) => {
-          if (w && navigator.serviceWorker.controller) setWaiting(w);
-        };
-        offer(reg.waiting);
-        reg.addEventListener('updatefound', () => {
-          const w = reg.installing;
-          w?.addEventListener('statechange', () => {
-            if (w.state === 'installed') offer(w);
-          });
-        });
+        // A worker from an older version may still be waiting for permission to take over.
+        if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage('SKIP_WAITING');
         // Check for a new version when the app comes back to the foreground.
-        const onVisible = () => {
+        onVisible = () => {
           if (document.visibilityState === 'visible') void reg.update().catch(() => undefined);
         };
         document.addEventListener('visibilitychange', onVisible);
@@ -52,11 +42,11 @@ export function useServiceWorkerUpdate(): { updateReady: boolean; applyUpdate: (
         console.warn('Service worker not registered:', e);
       });
 
-    return () => navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      if (onVisible) document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
-  return {
-    updateReady: waiting !== null,
-    applyUpdate: () => waiting?.postMessage('SKIP_WAITING'),
-  };
+  return { updateReady, applyUpdate: () => window.location.reload() };
 }

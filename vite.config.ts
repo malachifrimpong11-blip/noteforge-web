@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2022',
     sourcemap: true,
+    // pdf.js (legacy build, with polyfills for older iPads) is ~500 KB and only loads with PDFs.
+    chunkSizeWarningLimit: 1600,
   },
   test: {
     environment: 'node',
