@@ -20,6 +20,21 @@ const PATHS = {
   close: 'M6 6l12 12 M18 6L6 18',
   library: 'M4 19V5 M9 19V5 M14 19l-1-14 M18 19l2-14',
   open: 'M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  pen: 'M15 4l5 5L9 20H4v-5z M13 6l5 5',
+  marker: 'M9 15l-3 6h6l1-3 M9 15l7-11 4 3-7 11z',
+  highlighter: 'M5 20h6 M8 17l-2 3 M8 17l2-6 7-7 3 3-7 7z',
+  eraser: 'M7 20h13 M4 16l9-11 7 6-8 9H8z M9 9l6 6',
+  lasso: 'M12 15c4.4 0 8-2.2 8-5s-3.6-5-8-5-8 2.2-8 5c0 1.5 1 2.8 2.6 3.7 M7 14c-1 1-1 3 1 4s3 2 2 3',
+  undo: 'M9 14L4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3',
+  redo: 'M15 14l5-5-5-5 M20 9H9a5 5 0 0 0 0 10h3',
+  pages: 'M8 4h11v14H8z M5 7v13h11',
+  'zoom-in': 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M21 21l-5-5 M11 8v6 M8 11h6',
+  'zoom-out': 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M21 21l-5-5 M8 11h6',
+  hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V11 M11 10V4.5a1.5 1.5 0 0 1 3 0V11 M14 10.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-3-4a1.5 1.5 0 0 1 2.3-2L8 14',
+  'layout-paged': 'M6 3h12v18H6z M9 8h6 M9 12h6',
+  'layout-scroll': 'M6 2v8h12V2 M6 22v-8h12v8 M12 11v2',
+  fit: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+  check: 'M5 12l5 5L20 7',
 } as const;
 
 export type IconName = keyof typeof PATHS;

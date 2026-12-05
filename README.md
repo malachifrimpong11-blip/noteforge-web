@@ -22,15 +22,36 @@ src/
   storage/      Dexie schema + one repository per entity, typed errors
   ui/           Shared UI: icons, modal, prompt/confirm dialogs, action menu
   features/library/   Sidebar, grid/list, folders, tags, recents, search
-  features/document/  Document screen (canvas lands here in step 3)
+  features/document/  Editor screen: toolbars, page strip, selection bar
+  features/canvas/    Ink engine (framework-free): camera, renderer, tools, undo
   test/         Vitest setup and fixtures
   styles/       Global CSS (iPad tap targets, safe areas)
   -- planned --
-  features/canvas/    Pointer Events ink engine, tools, templates, undo  (step 3)
   features/audio/     MediaRecorder capture, Web Audio playback, sync    (step 4)
   features/pdf/       pdfjs-dist render, ink overlay, pdf-lib export     (step 5)
 public/         manifest.webmanifest, icons (service worker lands in step 6)
 ```
+
+## Ink engine
+
+`InkEngine` owns two stacked canvases inside an element with `touch-action: none`:
+a base layer (paper, highlighter layer, committed ink) and a live layer (the stroke
+being drawn, lasso, selection, eraser cursor). It redraws only when something changes.
+
+- **Input:** Apple Pencil (`pointerType: "pen"`) always draws. In *Pen only* mode one
+  finger pans and two fingers pinch-zoom; in *Finger drawing* mode one finger draws and a
+  second finger turns it into navigation. Touches are ignored while the pen is down and
+  for 400 ms after it lifts (palm rejection). Two-finger tap = undo, three-finger tap = redo.
+  Trackpad/mouse: wheel scrolls, pinch (ctrl+wheel) zooms.
+- **Pen strokes** are a union of circles and tangent hulls sized by pressure; no real
+  pressure (finger, mouse) falls back to speed-based pressure.
+- **Highlighters** are painted opaque into a scratch layer and composited once at ~38%,
+  so overlaps don't darken and ink stays crisp on top.
+- **Erasers:** whole-stroke, or partial (splits strokes and keeps point timestamps so
+  audio sync survives). **Lasso** selects strokes with at least half their points inside;
+  then move, recolour or delete.
+- **Undo/redo** is per editing session, one entry per gesture.
+- Keyboard: ⌘Z / ⇧⌘Z, Delete, Esc, ←/→ pages, P M H E L for tools.
 
 ## Routing
 

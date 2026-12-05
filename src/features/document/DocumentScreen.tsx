@@ -1,8 +1,16 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect } from 'react';
-import { useStorage } from '../../app/StorageContext';
-import type { Id, NoteDocument } from '../../models/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSettings, useStorage } from '../../app/StorageContext';
+import { useToast } from '../../app/toasts';
+import type { AppSettings, Id, NoteDocument, Page, Stroke } from '../../models/types';
+import { ConfirmDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
+import type { PageChange } from '../canvas/history';
+import { InkEngine, type EngineState, type EraserMode, type ToolKind } from '../canvas/InkEngine';
+import { EditorToolBar, EditorTopBar } from './EditorToolbar';
+import { PageStrip } from './PageStrip';
+import { SelectionBar } from './SelectionBar';
+import { isInkTool, TOOL_KEYS } from './tools';
 import './document.css';
 
 interface DocumentScreenProps {
@@ -10,46 +18,328 @@ interface DocumentScreenProps {
   onBack: (doc: NoteDocument | null) => void;
 }
 
-/** Document shell. Step 3 replaces the body with the canvas engine. */
 export function DocumentScreen({ id, onBack }: DocumentScreenProps) {
   const storage = useStorage();
   // `null` = loaded but missing; `undefined` = still loading.
   const doc = useLiveQuery(async () => (await storage.db.documents.get(id)) ?? null, [storage, id]);
+  const pages = useLiveQuery(() => storage.pages.listForDocument(id).catch(() => [] as Page[]), [storage, id]);
+  const [settings] = useSettings();
 
   useEffect(() => {
     void storage.documents.markOpened(id).catch(() => undefined);
   }, [storage, id]);
 
-  if (doc === undefined) return null;
+  if (doc === undefined || settings === undefined) return null;
+  if (doc === null) {
+    return (
+      <div className="doc-screen">
+        <header className="toolbar">
+          <button type="button" className="icon-btn" aria-label="Back to library" onClick={() => onBack(null)}>
+            <Icon name="back" />
+          </button>
+          <div className="toolbar__title">
+            <h1>Not found</h1>
+          </div>
+        </header>
+        <div className="doc-screen__placeholder">
+          <p>This notebook no longer exists.</p>
+          <button type="button" className="btn" onClick={() => onBack(null)}>
+            Back to library
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return <Editor doc={doc} pages={pages} settings={settings} onBack={() => onBack(doc)} />;
+}
+
+interface EditorProps {
+  doc: NoteDocument;
+  pages: Page[] | undefined;
+  settings: AppSettings;
+  onBack: () => void;
+}
+
+function Editor({ doc, pages, settings, onBack }: EditorProps) {
+  const storage = useStorage();
+  const { run, show } = useToast();
+  const [, updateSettings] = useSettings();
+
+  const hostRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<InkEngine | null>(null);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const pendingPage = useRef<Id | null>(null);
+
+  const [engineState, setEngineState] = useState<EngineState | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [tool, setTool] = useState<ToolKind>('pen');
+  const [eraserMode, setEraserMode] = useState<EraserMode>('stroke');
+  const [eraserSize, setEraserSize] = useState(12);
+  const [pagesOpen, setPagesOpen] = useState(() => window.innerWidth >= 1000);
+  const [versions, setVersions] = useState<Map<Id, number>>(new Map());
+  const [deleting, setDeleting] = useState<Page | null>(null);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+
+  // ---- engine lifecycle -------------------------------------------------------
+
+  const persist = useCallback(
+    (c: PageChange) => {
+      saveQueue.current = saveQueue.current
+        .then(() => storage.strokes.apply(c.change))
+        .catch((e: unknown) => show(`Couldn’t save your ink: ${e instanceof Error ? e.message : String(e)}`, 'error'));
+      setVersions((v) => new Map(v).set(c.pageId, (v.get(c.pageId) ?? 0) + 1));
+    },
+    [storage, show],
+  );
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const engine = new InkEngine(host, { documentId: doc.id, onState: setEngineState, onCommit: persist });
+    engineRef.current = engine;
+    // Handy for debugging in the console and for scripted browser checks.
+    if (import.meta.env.DEV) (window as unknown as { __inkEngine?: InkEngine }).__inkEngine = engine;
+    let cancelled = false;
+    void storage.strokes
+      .listForDocument(doc.id)
+      .then((strokes) => {
+        if (cancelled) return;
+        const byPage = new Map<Id, Stroke[]>();
+        for (const s of strokes) byPage.set(s.pageId, [...(byPage.get(s.pageId) ?? []), s]);
+        for (const pageId of doc.pageIds) engine.setPageStrokes(pageId, byPage.get(pageId) ?? []);
+        setLoaded(true);
+      })
+      .catch((e: unknown) => show(`Couldn’t load ink: ${e instanceof Error ? e.message : String(e)}`, 'error'));
+    return () => {
+      cancelled = true;
+      engine.destroy();
+      engineRef.current = null;
+      setLoaded(false);
+    };
+    // The engine lives for the whole editing session of this document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id, storage]);
+
+  // Mirror the page list into the engine; load ink for pages it hasn't seen (new or duplicated).
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !loaded || !pages) return;
+    for (const page of pages) {
+      if (engine.hasStrokesFor(page.id)) continue;
+      engine.setPageStrokes(page.id, []);
+      void storage.strokes.listForPage(page.id).then((s) => {
+        if (s.length) engine.setPageStrokes(page.id, s);
+        setVersions((v) => new Map(v).set(page.id, (v.get(page.id) ?? 0) + 1));
+      });
+    }
+    engine.setPages(pages);
+    const target = pendingPage.current;
+    const index = target ? pages.findIndex((p) => p.id === target) : -1;
+    if (index >= 0) {
+      pendingPage.current = null;
+      engine.goToPage(index);
+    }
+  }, [pages, loaded, storage]);
+
+  useEffect(() => {
+    engineRef.current?.setLayoutMode(doc.layout);
+  }, [doc.layout, loaded]);
+
+  useEffect(() => {
+    engineRef.current?.setPenOnly(settings.penOnly);
+  }, [settings.penOnly, loaded]);
+
+  const preset = isInkTool(tool) ? settings.toolPresets[tool] : null;
+  useEffect(() => {
+    engineRef.current?.setTool({
+      tool,
+      color: preset?.color ?? '#1f2430',
+      width: preset?.width ?? 2,
+      eraserMode,
+      eraserSize,
+    });
+  }, [tool, preset?.color, preset?.width, eraserMode, eraserSize, loaded]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const ro = new ResizeObserver(() => setStageSize({ width: stage.clientWidth, height: stage.clientHeight }));
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, []);
+
+  // ---- keyboard shortcuts -----------------------------------------------------
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      const engine = engineRef.current;
+      if (!engine) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) engine.redo();
+        else engine.undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        engine.redo();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        engine.deleteSelection();
+      } else if (e.key === 'Escape') {
+        engine.clearSelection();
+      } else if (!mod && (e.key === 'ArrowRight' || e.key === 'PageDown')) {
+        engine.goToPage((engineState?.pageIndex ?? 0) + 1);
+      } else if (!mod && (e.key === 'ArrowLeft' || e.key === 'PageUp')) {
+        engine.goToPage((engineState?.pageIndex ?? 0) - 1);
+      } else if (!mod && !e.altKey && TOOL_KEYS[e.key]) {
+        setTool(TOOL_KEYS[e.key]!);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [engineState?.pageIndex]);
+
+  // ---- tool settings ----------------------------------------------------------
+
+  const updatePreset = (patch: { color?: string; width?: number }) => {
+    if (!isInkTool(tool)) return;
+    const current = settings.toolPresets[tool];
+    void updateSettings({ toolPresets: { ...settings.toolPresets, [tool]: { ...current, ...patch } } });
+  };
+
+  // ---- page actions -----------------------------------------------------------
+
+  const pageList = pages ?? [];
+  const currentIndex = engineState?.pageIndex ?? 0;
+  const getStrokes = useCallback((pageId: Id) => engineRef.current?.getStrokes(pageId) ?? [], []);
+
+  const addPage = (afterPageId?: Id) =>
+    void run(async () => {
+      pendingPage.current = (await storage.pages.add(doc.id, afterPageId ? { afterPageId } : {})).id;
+    });
+  const duplicatePage = (pageId: Id) =>
+    void run(async () => {
+      pendingPage.current = (await storage.pages.duplicate(pageId)).id;
+    });
 
   return (
-    <div className="doc-screen">
-      <header className="toolbar doc-screen__bar">
-        <button type="button" className="icon-btn" aria-label="Back to library" onClick={() => onBack(doc)}>
-          <Icon name="back" />
-        </button>
-        <div className="toolbar__title">
-          <h1>{doc ? doc.title : 'Not found'}</h1>
-        </div>
-      </header>
-      <div className="doc-screen__body">
-        {doc ? (
-          <div className="doc-screen__placeholder">
-            <p>
-              {doc.pageIds.length} {doc.pageIds.length === 1 ? 'page' : 'pages'} · {doc.layout} ·{' '}
-              {doc.paper.size.toUpperCase()} {doc.paper.orientation}
-            </p>
-            <p className="muted">The handwriting canvas arrives in Step 3.</p>
-          </div>
-        ) : (
-          <div className="doc-screen__placeholder">
-            <p>This notebook no longer exists.</p>
-            <button type="button" className="btn" onClick={() => onBack(null)}>
-              Back to library
-            </button>
-          </div>
+    <div className="editor">
+      <EditorTopBar
+        title={doc.title}
+        engine={engineState}
+        layout={doc.layout}
+        penOnly={settings.penOnly}
+        pagesOpen={pagesOpen}
+        onBack={onBack}
+        onUndo={() => engineRef.current?.undo()}
+        onRedo={() => engineRef.current?.redo()}
+        onToggleLayout={() =>
+          void run(() => storage.documents.update(doc.id, { layout: doc.layout === 'paged' ? 'continuous' : 'paged' }))
+        }
+        onTogglePenOnly={() => {
+          void updateSettings({ penOnly: !settings.penOnly });
+          show(settings.penOnly ? 'Finger drawing on: two fingers to scroll and zoom' : 'Pen only: fingers scroll and zoom');
+        }}
+        onZoom={(f) => engineRef.current?.zoomBy(f)}
+        onFit={() => engineRef.current?.fit()}
+        onTogglePages={() => setPagesOpen((o) => !o)}
+      />
+      <EditorToolBar
+        tool={tool}
+        settings={settings}
+        eraserMode={eraserMode}
+        eraserSize={eraserSize}
+        onTool={setTool}
+        onColor={(color) => updatePreset({ color })}
+        onWidth={(width) => updatePreset({ width })}
+        onEraserMode={setEraserMode}
+        onEraserSize={setEraserSize}
+      />
+      <div className="editor__body">
+        {pagesOpen && (
+          <PageStrip
+            pages={pageList}
+            currentIndex={currentIndex}
+            versions={versions}
+            getStrokes={getStrokes}
+            onSelect={(i) => engineRef.current?.goToPage(i)}
+            onAdd={addPage}
+            onDuplicate={duplicatePage}
+            onDelete={setDeleting}
+            onMove={(pageId, to) => void run(() => storage.pages.move(doc.id, pageId, to))}
+            onTemplate={(pageId, t) => void run(() => storage.pages.setTemplate(pageId, t))}
+          />
         )}
+        <div className="editor__stage" ref={stageRef}>
+          {/* The engine owns this element: canvases, touch-action:none, pointer handling. */}
+          <div className="editor__canvas" ref={hostRef} data-tool={tool} aria-label="Page canvas" role="img" />
+          {engineState?.selection && (
+            <SelectionBar
+              selection={engineState.selection}
+              colors={settings.colorPresets}
+              hostSize={stageSize}
+              onRecolor={(c) => engineRef.current?.recolorSelection(c)}
+              onDelete={() => engineRef.current?.deleteSelection()}
+              onDone={() => engineRef.current?.clearSelection()}
+            />
+          )}
+          {engineState && engineState.pageCount > 0 && (
+            <div className="page-pill">
+              {doc.layout === 'paged' && (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn--small"
+                  aria-label="Previous page"
+                  disabled={currentIndex === 0}
+                  onClick={() => engineRef.current?.goToPage(currentIndex - 1)}
+                >
+                  <Icon name="back" size={18} />
+                </button>
+              )}
+              <span>
+                {currentIndex + 1} / {engineState.pageCount}
+              </span>
+              {doc.layout === 'paged' &&
+                (currentIndex < engineState.pageCount - 1 ? (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn--small"
+                    aria-label="Next page"
+                    onClick={() => engineRef.current?.goToPage(currentIndex + 1)}
+                  >
+                    <Icon name="chevron" size={18} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn--small"
+                    aria-label="Add page"
+                    onClick={() => addPage()}
+                  >
+                    <Icon name="plus" size={18} />
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
       </div>
+      {deleting && (
+        <ConfirmDialog
+          title="Delete page?"
+          message={`Page ${pageList.findIndex((p) => p.id === deleting.id) + 1} and its ink will be permanently deleted.`}
+          confirmLabel="Delete page"
+          danger
+          onClose={() => setDeleting(null)}
+          onConfirm={() => {
+            const page = deleting;
+            setDeleting(null);
+            void run(() => storage.pages.delete(page.id), 'Page deleted');
+          }}
+        />
+      )}
     </div>
   );
 }

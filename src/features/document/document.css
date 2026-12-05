@@ -4,14 +4,355 @@
   height: 100%;
 }
 
-.doc-screen__body {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  overflow: auto;
-}
-
 .doc-screen__placeholder {
+  margin: 15vh auto 0;
   text-align: center;
   padding: 24px;
+}
+
+/* ---- Editor shell -------------------------------------------------------- */
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #e9e6df;
+}
+
+.editor-top {
+  gap: 4px;
+  min-height: 56px;
+  padding: 6px 10px;
+}
+
+.editor-top .toolbar__title h1 {
+  font-size: 18px;
+}
+
+.editor-top__group {
+  display: flex;
+  align-items: center;
+}
+
+.editor-top__group + .editor-top__group {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.icon-btn--on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.zoom-label {
+  min-width: 56px;
+  min-height: var(--tap);
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .editor-top__zoom {
+    display: none;
+  }
+}
+
+/* ---- Tool bar ------------------------------------------------------------ */
+
+.editor-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 56px;
+  padding: 4px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.editor-tools__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.editor-tools__divider {
+  width: 1px;
+  height: 28px;
+  margin: 0 6px;
+  background: var(--line);
+}
+
+.editor-tools__hint {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tool-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 46px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tool-btn--active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tool-btn__ink {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+}
+
+.color-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  margin: 0 2px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 3px var(--surface);
+  cursor: pointer;
+}
+
+.color-btn--active {
+  border-color: var(--swatch);
+}
+
+.color-btn--small {
+  width: 28px;
+  height: 28px;
+}
+
+.color-btn--custom {
+  overflow: hidden;
+  background: conic-gradient(#e5484d, #f5a524, #30a46c, #3b6ef5, #8e4ec6, #e5484d);
+}
+
+.color-btn--custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.size-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.size-btn--active {
+  background: rgb(31 36 48 / 8%);
+}
+
+.size-btn__dot {
+  border-radius: 50%;
+}
+
+.size-btn__ring {
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+}
+
+.segmented--compact .segmented__opt {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+/* ---- Body: page strip + canvas -------------------------------------------- */
+
+.editor__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor__stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.editor__canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* Set by InkEngine on its host element. */
+.ink-host {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+.ink-host[data-tool='pen'],
+.ink-host[data-tool='monoline'],
+.ink-host[data-tool='highlighter'] {
+  cursor: crosshair;
+}
+
+.ink-host[data-tool='eraser'] {
+  cursor: none;
+}
+
+.ink-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.ink-canvas--live {
+  pointer-events: none;
+}
+
+.page-pill {
+  position: absolute;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+}
+
+.page-pill > span {
+  padding: 0 8px;
+}
+
+.selection-bar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 0 6px 0 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.selection-bar__count {
+  margin-right: 6px;
+  font-size: 14px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* ---- Page strip ---------------------------------------------------------- */
+
+.page-strip {
+  width: 124px;
+  flex: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+}
+
+.page-strip__list {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 14px 0 32px;
+  list-style: none;
+}
+
+.page-strip__item {
+  display: grid;
+  justify-items: center;
+}
+
+.thumb {
+  display: block;
+  padding: 0;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.thumb--current {
+  border-color: var(--accent);
+}
+
+.thumb__canvas {
+  display: block;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(31 36 48 / 18%);
+}
+
+.thumb--add {
+  display: grid;
+  place-items: center;
+  width: 82px;
+  height: 64px;
+  border: 2px dashed var(--line);
+  color: var(--muted);
+}
+
+.thumb__footer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.thumb__num {
+  min-width: 20px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .page-strip {
+    width: 104px;
+  }
 }
