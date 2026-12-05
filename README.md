@@ -21,6 +21,7 @@ npm run build      # typecheck (app, tooling, service worker) + production build
 | `npm run build`         | Typecheck everything, then build into `dist/`                      |
 | `npm run preview`       | Serve the production build (service worker active on localhost)   |
 | `npm run preview:https` | Production build over self-signed HTTPS, for trying it on an iPad  |
+| `npm run deploy`        | Build for GitHub Pages and publish to the `gh-pages` branch        |
 | `npm run typecheck`     | `tsc` for the app, the Vite tooling and the service worker         |
 | `npm test`              | Vitest (IndexedDB via `fake-indexeddb`, UI via Testing Library)    |
 
@@ -36,13 +37,19 @@ because the mic requires HTTPS.
 and iPadOS treats its storage as persistent (a Safari tab's site data can be cleared after
 about 7 days without use; the sidebar shows a reminder when storage isn't persistent).
 
-**Offline use needs a real certificate.** Safari only runs the service worker on a trusted
-HTTPS origin, so offline mode doesn't work from the self-signed dev certificate. Deploy
-`dist/` to any static host with HTTPS (Netlify, Vercel, Cloudflare Pages, GitHub Pages…):
+**Standalone on the iPad (no Mac needed).** Safari only installs the offline app from a
+trusted HTTPS address, so publish the built app once. With GitHub Pages:
 
 ```bash
-npm run build      # then upload dist/; no server config needed (hash routing)
+npm run deploy     # builds for /<repo>/ and pushes dist/ to the gh-pages branch
 ```
+
+Then on GitHub: *Settings › Pages › Build and deployment › Deploy from a branch ›
+`gh-pages` / `(root)` › Save*. The app is served at `https://<user>.github.io/<repo>/`.
+Run `npm run deploy` again whenever you want to publish an update.
+
+Any other static HTTPS host works too: `NOTEFORGE_BASE=/ npm run build` and upload
+`dist/` (no server config needed, thanks to hash routing).
 
 Open that URL on the iPad, add it to the Home Screen, and it works offline: the app shell,
 all code, pdf.js fonts and decoders are precached, and your notes live in IndexedDB on the

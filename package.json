@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.sw.json && vite build",
     "preview": "vite preview --host",
     "preview:https": "vite preview --host --mode https",
+    "deploy": "bash tools/deploy-pages.sh",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.sw.json",
     "test": "vitest run",
     "test:watch": "vitest"
