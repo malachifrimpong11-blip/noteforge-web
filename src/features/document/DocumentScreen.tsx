@@ -1,10 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettings, useStorage } from '../../app/StorageContext';
 import { useToast } from '../../app/toasts';
 import type { AppSettings, Id, NoteDocument, Page, Stroke } from '../../models/types';
 import { ConfirmDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
+import { PlaybackBar, RecordingBar } from '../audio/AudioBars';
+import { audioStrokeAt } from '../audio/sync';
+import { useAudioSession } from '../audio/useAudioSession';
+import type { Point } from '../canvas/camera';
 import type { PageChange } from '../canvas/history';
 import { InkEngine, type EngineState, type EraserMode, type ToolKind } from '../canvas/InkEngine';
 import { EditorToolBar, EditorTopBar } from './EditorToolbar';
@@ -70,6 +74,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   const engineRef = useRef<InkEngine | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingPage = useRef<Id | null>(null);
+  const inkTapRef = useRef<(pageId: Id, point: Point, radius: number) => void>(() => undefined);
 
   const [engineState, setEngineState] = useState<EngineState | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -96,7 +101,12 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const engine = new InkEngine(host, { documentId: doc.id, onState: setEngineState, onCommit: persist });
+    const engine = new InkEngine(host, {
+      documentId: doc.id,
+      onState: setEngineState,
+      onCommit: persist,
+      onInkTap: (pageId, point, radius) => inkTapRef.current(pageId, point, radius),
+    });
     engineRef.current = engine;
     // Handy for debugging in the console and for scripted browser checks.
     if (import.meta.env.DEV) (window as unknown as { __inkEngine?: InkEngine }).__inkEngine = engine;
@@ -150,16 +160,42 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
     engineRef.current?.setPenOnly(settings.penOnly);
   }, [settings.penOnly, loaded]);
 
+  // ---- audio ------------------------------------------------------------------
+
+  const pageList = pages ?? [];
+  const currentIndex = engineState?.pageIndex ?? 0;
+  const currentPageIdRef = useRef<Id | null>(null);
+  currentPageIdRef.current = pageList[currentIndex]?.id ?? null;
+  const inkVersion = useMemo(() => [...versions.values()].reduce((a, b) => a + b, loaded ? 1 : 0), [versions, loaded]);
+  const getEngine = useCallback(() => engineRef.current, []);
+  const getCurrentPageId = useCallback(() => currentPageIdRef.current, []);
+  const pageIds = useMemo(() => pageList.map((p) => p.id), [pageList]);
+
+  const audio = useAudioSession({ documentId: doc.id, getEngine, getCurrentPageId, inkVersion, pageIds });
+
+  // Ink-to-audio: with "Tap ink to jump" on, tapping linked ink plays from when it was written.
+  inkTapRef.current = (pageId, point, radius) => {
+    const stroke = audioStrokeAt(engineRef.current?.getStrokes(pageId) ?? [], point, radius);
+    if (stroke) audio.playFromStrokes([stroke]);
+  };
+
+  const seeking = audio.panelOpen && audio.tapToSeek && audio.clips.length > 0;
+  const effectiveTool: ToolKind = seeking ? 'seek' : tool;
+  const chooseTool = (t: ToolKind) => {
+    setTool(t);
+    audio.setTapToSeek(false);
+  };
+
   const preset = isInkTool(tool) ? settings.toolPresets[tool] : null;
   useEffect(() => {
     engineRef.current?.setTool({
-      tool,
+      tool: effectiveTool,
       color: preset?.color ?? '#1f2430',
       width: preset?.width ?? 2,
       eraserMode,
       eraserSize,
     });
-  }, [tool, preset?.color, preset?.width, eraserMode, eraserSize, loaded]);
+  }, [effectiveTool, preset?.color, preset?.width, eraserMode, eraserSize, loaded]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -170,6 +206,9 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   }, []);
 
   // ---- keyboard shortcuts -----------------------------------------------------
+
+  const chooseToolRef = useRef(chooseTool);
+  chooseToolRef.current = chooseTool;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -195,12 +234,15 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
       } else if (!mod && (e.key === 'ArrowLeft' || e.key === 'PageUp')) {
         engine.goToPage((engineState?.pageIndex ?? 0) - 1);
       } else if (!mod && !e.altKey && TOOL_KEYS[e.key]) {
-        setTool(TOOL_KEYS[e.key]!);
+        chooseToolRef.current(TOOL_KEYS[e.key]!);
+      } else if (!mod && e.key === ' ' && audio.panelOpen) {
+        e.preventDefault();
+        audio.togglePlay();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engineState?.pageIndex]);
+  }, [engineState?.pageIndex, audio]);
 
   // ---- tool settings ----------------------------------------------------------
 
@@ -212,8 +254,6 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
 
   // ---- page actions -----------------------------------------------------------
 
-  const pageList = pages ?? [];
-  const currentIndex = engineState?.pageIndex ?? 0;
   const getStrokes = useCallback((pageId: Id) => engineRef.current?.getStrokes(pageId) ?? [], []);
 
   const addPage = (afterPageId?: Id) =>
@@ -224,6 +264,13 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
     void run(async () => {
       pendingPage.current = (await storage.pages.duplicate(pageId)).id;
     });
+
+  const selectionHasAudio = (() => {
+    const sel = engineState?.selection;
+    if (!sel) return false;
+    const ids = new Set(sel.ids);
+    return (engineRef.current?.getStrokes(sel.pageId) ?? []).some((st) => ids.has(st.id) && st.audio);
+  })();
 
   return (
     <div className="editor">
@@ -246,18 +293,25 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         onZoom={(f) => engineRef.current?.zoomBy(f)}
         onFit={() => engineRef.current?.fit()}
         onTogglePages={() => setPagesOpen((o) => !o)}
+        recordStatus={audio.recordStatus}
+        clipCount={audio.clips.length}
+        recordingsOpen={audio.panelOpen}
+        onRecord={audio.startRecording}
+        onToggleRecordings={() => audio.setPanelOpen(!audio.panelOpen)}
       />
       <EditorToolBar
         tool={tool}
         settings={settings}
         eraserMode={eraserMode}
         eraserSize={eraserSize}
-        onTool={setTool}
+        onTool={chooseTool}
+        seeking={seeking}
         onColor={(color) => updatePreset({ color })}
         onWidth={(width) => updatePreset({ width })}
         onEraserMode={setEraserMode}
         onEraserSize={setEraserSize}
       />
+      {audio.recordStatus !== 'idle' && <RecordingBar audio={audio} />}
       <div className="editor__body">
         {pagesOpen && (
           <PageStrip
@@ -275,7 +329,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         )}
         <div className="editor__stage" ref={stageRef}>
           {/* The engine owns this element: canvases, touch-action:none, pointer handling. */}
-          <div className="editor__canvas" ref={hostRef} data-tool={tool} aria-label="Page canvas" role="img" />
+          <div className="editor__canvas" ref={hostRef} data-tool={effectiveTool} aria-label="Page canvas" role="img" />
           {engineState?.selection && (
             <SelectionBar
               selection={engineState.selection}
@@ -284,6 +338,16 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
               onRecolor={(c) => engineRef.current?.recolorSelection(c)}
               onDelete={() => engineRef.current?.deleteSelection()}
               onDone={() => engineRef.current?.clearSelection()}
+              onPlay={
+                selectionHasAudio
+                  ? () => {
+                      const sel = engineState.selection;
+                      if (!sel) return;
+                      const ids = new Set(sel.ids);
+                      audio.playFromStrokes((engineRef.current?.getStrokes(sel.pageId) ?? []).filter((st) => ids.has(st.id)));
+                    }
+                  : undefined
+              }
             />
           )}
           {engineState && engineState.pageCount > 0 && (
@@ -326,6 +390,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
           )}
         </div>
       </div>
+      {audio.panelOpen && <PlaybackBar audio={audio} onClose={() => audio.setPanelOpen(false)} />}
       {deleting && (
         <ConfirmDialog
           title="Delete page?"

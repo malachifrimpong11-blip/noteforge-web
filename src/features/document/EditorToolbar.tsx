@@ -1,5 +1,6 @@
 import type { AppSettings, LayoutMode } from '../../models/types';
 import type { EngineState, EraserMode, ToolKind } from '../canvas/InkEngine';
+import type { RecordStatus } from '../audio/useAudioSession';
 import { Icon } from '../../ui/Icon';
 import { ERASER_SIZES, HIGHLIGHTER_COLORS, isInkTool, SIZE_OPTIONS, TOOL_ICONS, TOOL_LABELS } from './tools';
 
@@ -17,6 +18,11 @@ interface TopBarProps {
   onZoom: (factor: number) => void;
   onFit: () => void;
   onTogglePages: () => void;
+  recordStatus: RecordStatus;
+  clipCount: number;
+  recordingsOpen: boolean;
+  onRecord: () => void;
+  onToggleRecordings: () => void;
 }
 
 export function EditorTopBar(p: TopBarProps) {
@@ -29,6 +35,26 @@ export function EditorTopBar(p: TopBarProps) {
       </button>
       <div className="toolbar__title">
         <h1>{p.title}</h1>
+      </div>
+      <div className="editor-top__group">
+        {p.recordStatus === 'idle' && (
+          <button type="button" className="icon-btn record-btn" aria-label="Record audio" title="Record audio" onClick={p.onRecord}>
+            <Icon name="mic" />
+          </button>
+        )}
+        {p.clipCount > 0 && (
+          <button
+            type="button"
+            className={p.recordingsOpen ? 'icon-btn icon-btn--on badge-host' : 'icon-btn badge-host'}
+            aria-label={`Recordings (${p.clipCount})`}
+            aria-pressed={p.recordingsOpen}
+            title="Recordings"
+            onClick={p.onToggleRecordings}
+          >
+            <Icon name="headphones" />
+            <span className="badge">{p.clipCount}</span>
+          </button>
+        )}
       </div>
       <div className="editor-top__group">
         <button type="button" className="icon-btn" aria-label="Undo" disabled={!e?.canUndo} onClick={p.onUndo}>
@@ -93,6 +119,8 @@ interface ToolBarProps {
   onWidth: (width: number) => void;
   onEraserMode: (mode: EraserMode) => void;
   onEraserSize: (size: number) => void;
+  /** "Tap ink to jump" is active, so taps seek audio instead of using the tool. */
+  seeking?: boolean;
 }
 
 export function EditorToolBar(p: ToolBarProps) {
@@ -111,7 +139,7 @@ export function EditorToolBar(p: ToolBarProps) {
             aria-checked={p.tool === t}
             aria-label={TOOL_LABELS[t]}
             title={TOOL_LABELS[t]}
-            className={p.tool === t ? 'tool-btn tool-btn--active' : 'tool-btn'}
+            className={p.tool === t && !p.seeking ? 'tool-btn tool-btn--active' : 'tool-btn'}
             onClick={() => p.onTool(t)}
           >
             <Icon name={TOOL_ICONS[t]} />
@@ -204,7 +232,12 @@ export function EditorToolBar(p: ToolBarProps) {
         </>
       )}
 
-      {p.tool === 'lasso' && <span className="editor-tools__hint">Circle ink to select it</span>}
+      {p.tool === 'lasso' && !p.seeking && <span className="editor-tools__hint">Circle ink to select it</span>}
+      {p.seeking && (
+        <span className="editor-tools__hint editor-tools__hint--seek">
+          Tap ink to hear what was said when it was written. Pick a tool to write.
+        </span>
+      )}
     </div>
   );
 }

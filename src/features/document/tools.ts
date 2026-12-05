@@ -19,6 +19,7 @@ export const TOOL_LABELS: Record<ToolKind, string> = {
   highlighter: 'Highlighter',
   eraser: 'Eraser',
   lasso: 'Lasso',
+  seek: 'Tap ink to play',
 };
 
 export const TOOL_ICONS = {
@@ -27,6 +28,7 @@ export const TOOL_ICONS = {
   highlighter: 'highlighter',
   eraser: 'eraser',
   lasso: 'lasso',
+  seek: 'play',
 } as const;
 
 /** Keyboard shortcuts for tools (iPad Magic Keyboard / desktop). */

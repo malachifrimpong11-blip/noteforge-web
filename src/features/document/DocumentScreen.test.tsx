@@ -81,3 +81,47 @@ describe('Document editor', () => {
     expect(screen.getByRole('radio', { name: 'Partial' })).toBeTruthy();
   });
 });
+
+describe('Document editor audio', () => {
+  it('explains when this browser cannot record, and stays idle', async () => {
+    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+    await openNotebook();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Record audio' }));
+    expect(await screen.findByText(/can’t record audio/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Recording' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Record audio' })).toBeTruthy();
+  });
+
+  it('asks for https before the microphone on an insecure origin', async () => {
+    Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true });
+    await openNotebook();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Record audio' }));
+    expect(await screen.findByText(/needs a secure connection/)).toBeTruthy();
+  });
+
+  it('lists saved recordings with speed and ink-sync options, and deletes them', async () => {
+    const doc = await storage.documents.createNotebook({ title: 'Lecture' });
+    await storage.audio.save({ documentId: doc.id, mimeType: 'audio/mp4', durationMs: 65_000, data: new ArrayBuffer(8) });
+    window.history.replaceState(null, '', `#/doc/${doc.id}`);
+    render(<App storage={storage} />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Recordings (1)' }));
+    const panel = screen.getByRole('region', { name: 'Recordings' });
+    expect(within(panel).getByRole('combobox', { name: 'Recording' }).textContent).toContain('Recording 1 · 1:05');
+    expect(within(panel).getByRole('combobox', { name: 'Playback speed' }).textContent).toBe('0.75×1×1.25×1.5×2×');
+    expect(within(panel).getByRole('combobox', { name: 'Ink sync' })).toBeTruthy();
+    expect(within(panel).getByText('1:05')).toBeTruthy();
+    // With "Tap ink to jump" on, the canvas switches to the seek tool.
+    expect(screen.getByLabelText('Page canvas').getAttribute('data-tool')).toBe('seek');
+    // Picking a drawing tool turns tap-to-jump off.
+    await user.click(screen.getByRole('radio', { name: 'Pen' }));
+    expect(screen.getByLabelText('Page canvas').getAttribute('data-tool')).toBe('pen');
+
+    await user.click(within(panel).getByRole('button', { name: /Delete recording/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Recordings/ })).toBeNull());
+    expect(await storage.audio.listForDocument(doc.id)).toEqual([]);
+  });
+});

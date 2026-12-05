@@ -1,0 +1,259 @@
+/* ---- Level meter --------------------------------------------------------- */
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+}
+
+.meter__bar {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: rgb(31 36 48 / 12%);
+  transition: background 60ms linear;
+}
+
+.meter__bar--on {
+  background: #30a46c;
+}
+
+.meter__bar--hot.meter__bar--on {
+  background: var(--danger);
+}
+
+/* ---- Recording bar ------------------------------------------------------- */
+
+.rec-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 12px 4px 16px;
+  background: #fff1f1;
+  border-bottom: 1px solid #f5c6c7;
+}
+
+.rec-bar__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+.rec-bar--paused .rec-bar__dot {
+  animation: none;
+  background: var(--muted);
+}
+
+.rec-bar__label {
+  font-weight: 600;
+}
+
+.rec-bar__time {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.rec-bar__hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.rec-bar__actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+@keyframes rec-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 860px) {
+  .rec-bar__hint {
+    display: none;
+  }
+}
+
+/* ---- Playback bar -------------------------------------------------------- */
+
+.play-bar {
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.play-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+}
+
+.play-bar__row--options {
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  min-height: 40px;
+  padding: 0 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.play-bar__select,
+.play-bar__opt select {
+  min-height: 38px;
+  max-width: 220px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.play-bar__opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+}
+
+.play-bar__opt input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.play-bar__delete {
+  margin-left: auto;
+  min-height: 38px;
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.play-bar__time {
+  min-width: 44px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.play-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.play-btn:disabled,
+.play-bar .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.scrubber {
+  position: relative;
+  flex: 1;
+  min-width: 120px;
+  height: 44px;
+}
+
+.scrubber__track {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(31 36 48 / 10%);
+  transform: translateY(-50%);
+}
+
+.scrubber__fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+/* Where ink was written, so you can see the busy parts of a lecture. */
+.scrubber__tick {
+  position: absolute;
+  top: -5px;
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  background: rgb(59 110 245 / 45%);
+  transform: translateX(-1px);
+}
+
+.scrubber input[type='range'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@media (max-width: 860px) {
+  .play-bar .meter {
+    display: none;
+  }
+}
+
+.scrubber__knob {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent), 0 1px 4px rgb(31 36 48 / 25%);
+  transform: translate(-50%, -50%);
+}
+
+/* ---- Top bar audio buttons ---------------------------------------------- */
+
+.record-btn {
+  color: var(--danger);
+}
+
+.badge-host {
+  position: relative;
+}
+
+.badge {
+  position: absolute;
+  top: 4px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.editor-tools__hint--seek {
+  color: var(--accent);
+  font-weight: 500;
+}

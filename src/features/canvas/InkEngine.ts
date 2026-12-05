@@ -26,7 +26,8 @@ import { pointerRole, tapShortcut, type PointerRole } from './inputPolicy';
 import { drawLiveStrokes, drawScene, type BackgroundProvider } from './renderer';
 import { dedupePoints, smoothInput, syntheticPressure } from './strokeGeometry';
 
-export type ToolKind = InkTool | 'eraser' | 'lasso';
+/** `seek` turns taps on ink into audio jumps (used while a recording is open). */
+export type ToolKind = InkTool | 'eraser' | 'lasso' | 'seek';
 export type EraserMode = 'stroke' | 'pixel';
 
 export interface ToolState {
@@ -41,6 +42,7 @@ export interface ToolState {
 
 export interface SelectionInfo {
   pageId: Id;
+  ids: Id[];
   count: number;
   /** Selection bounds in host-relative CSS pixels. */
   screenRect: Rect;
@@ -62,6 +64,8 @@ export interface EngineOptions {
   onState: (state: EngineState) => void;
   /** Every ink edit (draw, erase, move, undo...) for persistence. */
   onCommit: (change: PageChange) => void;
+  /** With the `seek` tool: a tap at a page point; `radius` is a finger-sized hit radius in points. */
+  onInkTap?: (pageId: Id, point: Point, radius: number) => void;
 }
 
 interface PointerInfo {
@@ -96,6 +100,7 @@ type ActiveTool =
       last: Point;
     }
   | { kind: 'lasso'; pointerId: number; placement: PagePlacement; points: Point[] }
+  | { kind: 'tap'; pointerId: number; placement: PagePlacement; screen: Point; page: Point; moved: boolean }
   | { kind: 'move'; pointerId: number; placement: PagePlacement; start: Point; dx: number; dy: number };
 
 interface NavGesture {
@@ -230,6 +235,11 @@ export class InkEngine {
 
   getStrokes(pageId: Id): readonly Stroke[] {
     return this.strokes.get(pageId) ?? [];
+  }
+
+  /** Every loaded stroke, page by page in document order. */
+  getAllStrokes(): Stroke[] {
+    return this.pages.flatMap((p) => this.strokes.get(p.id) ?? []);
   }
 
   setLayoutMode(mode: LayoutMode): void {
@@ -583,6 +593,11 @@ export class InkEngine {
     const pagePt = screenToPage(p, this.camera, placement);
     const t = this.tool;
 
+    if (t.tool === 'seek') {
+      this.active = { kind: 'tap', pointerId: e.pointerId, placement, screen: p, page: pagePt, moved: false };
+      return;
+    }
+
     if (t.tool === 'pen' || t.tool === 'monoline' || t.tool === 'highlighter') {
       this.clearSelection();
       this.active = {
@@ -628,6 +643,9 @@ export class InkEngine {
     for (const ev of events) {
       if (a.kind === 'draw') {
         this.addDrawPoint(ev);
+      } else if (a.kind === 'tap') {
+        const p = this.local(ev);
+        if (Math.hypot(p.x - a.screen.x, p.y - a.screen.y) > 10) a.moved = true;
       } else {
         const p = this.local(ev);
         const pagePt = screenToPage(p, this.camera, a.placement);
@@ -716,6 +734,8 @@ export class InkEngine {
         };
         this.commit(pageId, { put: [stroke] });
       }
+    } else if (a.kind === 'tap') {
+      if (!a.moved) this.opts.onInkTap?.(pageId, a.page, 14 / this.camera.zoom);
     } else if (a.kind === 'erase') {
       const after = this.getStrokes(pageId);
       const change = diffStrokes(a.snapshot, after);
@@ -957,6 +977,7 @@ export class InkEngine {
         const tl = docToScreen({ x: b.x + placement.rect.x, y: b.y + placement.rect.y }, this.camera);
         selection = {
           pageId: sel.pageId,
+          ids: [...sel.ids],
           count: sel.ids.size,
           screenRect: { x: tl.x, y: tl.y, width: b.width * this.camera.zoom, height: b.height * this.camera.zoom },
         };

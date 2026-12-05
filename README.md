@@ -8,6 +8,7 @@ recording, PDF annotation, and local IndexedDB storage. Built with TypeScript, R
 | Command             | What it does                                       |
 | ------------------- | -------------------------------------------------- |
 | `npm run dev`       | Dev server, exposed on the LAN (`--host`)          |
+| `npm run dev:https` | Same over HTTPS (self-signed), needed for the mic on an iPad |
 | `npm run build`     | Typecheck, then production build into `dist/`      |
 | `npm run preview`   | Serve the production build                         |
 | `npm run typecheck` | `tsc --noEmit` only                                |
@@ -24,10 +25,10 @@ src/
   features/library/   Sidebar, grid/list, folders, tags, recents, search
   features/document/  Editor screen: toolbars, page strip, selection bar
   features/canvas/    Ink engine (framework-free): camera, renderer, tools, undo
+  features/audio/     Recorder, player, stroke/audio sync, recording + playback bars
   test/         Vitest setup and fixtures
   styles/       Global CSS (iPad tap targets, safe areas)
   -- planned --
-  features/audio/     MediaRecorder capture, Web Audio playback, sync    (step 4)
   features/pdf/       pdfjs-dist render, ink overlay, pdf-lib export     (step 5)
 public/         manifest.webmanifest, icons (service worker lands in step 6)
 ```
@@ -52,6 +53,26 @@ being drawn, lasso, selection, eraser cursor). It redraws only when something ch
   then move, recolour or delete.
 - **Undo/redo** is per editing session, one entry per gesture.
 - Keyboard: ⌘Z / ⇧⌘Z, Delete, Esc, ←/→ pages, P M H E L for tools.
+
+## Audio notes
+
+- **Recording** uses `MediaRecorder` with the first supported type of `audio/mp4` (AAC,
+  Safari), `audio/webm;codecs=opus` (Chrome), `audio/ogg;codecs=opus` (Firefox), else
+  the browser default. An `AnalyserNode` on the mic drives the live level meter. Pause
+  and resume are supported; a pause-aware clock tracks the recorded position.
+- **Stamping:** the clip id is created when recording starts. Every stroke begun while
+  recording gets `audio: { clipId, offsetMs }`; its points' `t` adds the time within the
+  stroke. Clips (bytes, MIME type, duration, size, page) are saved to IndexedDB on Stop,
+  or automatically when you leave the notebook mid-recording.
+- **Playback** goes through an `<audio>` element routed into Web Audio
+  (`MediaElementSource → GainNode → AnalyserNode`), with speeds 0.75×–2× (pitch kept),
+  ±15 s skips and a scrubber marked where ink was written.
+- **Audio → ink:** ink not yet written at the playhead is faded (or hidden in *Replay
+  ink* mode), and *Follow pages* turns to the page being written.
+- **Ink → audio:** with *Tap ink to jump* on, tapping linked ink plays from 1.5 s before
+  it was written; a lasso selection's bar also has a Play button.
+- Errors are explained instead of failing silently: insecure origin (needs https),
+  no `MediaRecorder`, permission denied (with iPad Settings path), no mic, mic busy.
 
 ## Routing
 
@@ -81,6 +102,8 @@ recording starts, so strokes can be stamped before the audio is saved.
 
 ## Notes for iPad testing
 
-Microphone access, service workers and `crypto.randomUUID` all need a secure context. Plain
-`http://<lan-ip>` from an iPad is not one, so step 6 adds an HTTPS dev setup. `newId()` already
-falls back to `getRandomValues` so ids work either way.
+Drawing works over plain `npm run dev`. Microphone access (and later the service worker)
+needs a secure context, which `http://<lan-ip>` is not, so use `npm run dev:https` and open
+the `https://<lan-ip>:5173` Network address on the iPad. Safari warns about the self-signed
+certificate the first time: choose *Show Details → visit this website*. `newId()` falls back
+to `getRandomValues` so ids work in either mode.

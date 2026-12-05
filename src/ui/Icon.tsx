@@ -35,6 +35,13 @@ const PATHS = {
   'layout-scroll': 'M6 2v8h12V2 M6 22v-8h12v8 M12 11v2',
   fit: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   check: 'M5 12l5 5L20 7',
+  mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3',
+  play: 'M7 4l13 8-13 8z',
+  pause: 'M7 4h3v16H7z M14 4h3v16h-3z',
+  stop: 'M6 6h12v12H6z',
+  headphones: 'M4 15v-3a8 8 0 0 1 16 0v3 M4 15h3v5H5a1 1 0 0 1-1-1z M20 15h-3v5h2a1 1 0 0 0 1-1z',
+  'skip-back': 'M11 17l-5-5 5-5 M18 17l-5-5 5-5',
+  'skip-forward': 'M13 17l5-5-5-5 M6 17l5-5-5-5',
 } as const;
 
 export type IconName = keyof typeof PATHS;
