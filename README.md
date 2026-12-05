@@ -1,0 +1,58 @@
+# NoteForge Web
+
+An iPad-first, offline note-taking PWA: stylus handwriting on HTML5 Canvas, synced audio
+recording, PDF annotation, and local IndexedDB storage. Built with TypeScript, React and Vite.
+
+## Scripts
+
+| Command             | What it does                                       |
+| ------------------- | -------------------------------------------------- |
+| `npm run dev`       | Dev server, exposed on the LAN (`--host`)          |
+| `npm run build`     | Typecheck, then production build into `dist/`      |
+| `npm run preview`   | Serve the production build                         |
+| `npm run typecheck` | `tsc --noEmit` only                                |
+| `npm test`          | Vitest unit tests (IndexedDB via `fake-indexeddb`) |
+
+## Layout
+
+```
+src/
+  app/          React shell and the app-wide storage instance
+  models/       Domain types, ids, paper sizes, defaults, stroke codec (no I/O)
+  storage/      Dexie schema + one repository per entity, typed errors
+  test/         Vitest setup and fixtures
+  styles/       Global CSS (iPad tap targets, safe areas)
+  -- planned --
+  features/library/   Sidebar, grid/list, folders, tags, recents        (step 2)
+  features/canvas/    Pointer Events ink engine, tools, templates, undo  (step 3)
+  features/audio/     MediaRecorder capture, Web Audio playback, sync    (step 4)
+  features/pdf/       pdfjs-dist render, ink overlay, pdf-lib export     (step 5)
+public/         manifest.webmanifest, icons (service worker lands in step 6)
+```
+
+## Data model
+
+All ink lives in **page space**: PDF points (1/72"), origin top-left. Zoom, scroll and
+device pixel ratio are applied only when drawing, so strokes stay locked to the page.
+
+| Store        | Key       | Notes                                                                |
+| ------------ | --------- | -------------------------------------------------------------------- |
+| `folders`    | `id`      | `parentId` nests folders; `null` = top level                         |
+| `documents`  | `id`      | `pageIds[]` is the page order; `tags` is multi-entry indexed         |
+| `pages`      | `id`      | Size in points; background is a template or a PDF page              |
+| `strokes`    | `id`      | Points packed as `Float32Array` `[x, y, pressure, t]`; indexed by page, document, audio clip |
+| `audioClips` | `id`      | MIME type, duration, size; bytes live in `audioData`                 |
+| `audioData`  | `clipId`  | `ArrayBuffer` (not Blob, to avoid WebKit IndexedDB Blob bugs)        |
+| `pdfs`       | `id`      | Imported PDF metadata; bytes live in `pdfData`                       |
+| `settings`   | `key`     | Pen-only mode, tool presets, library view                            |
+
+**Audio sync.** Each point's `t` is ms since its stroke began. A stroke written while
+recording carries `audio: { clipId, offsetMs }`, where `offsetMs` is the clip position at which
+the stroke began. So a point plays at `offsetMs + t`. The recorder allocates the clip id when
+recording starts, so strokes can be stamped before the audio is saved.
+
+## Notes for iPad testing
+
+Microphone access, service workers and `crypto.randomUUID` all need a secure context. Plain
+`http://<lan-ip>` from an iPad is not one, so step 6 adds an HTTPS dev setup. `newId()` already
+falls back to `getRandomValues` so ids work either way.
