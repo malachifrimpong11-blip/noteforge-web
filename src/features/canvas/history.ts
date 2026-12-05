@@ -14,7 +14,7 @@ export function applyChange(strokes: readonly Stroke[], change: StrokeChange): S
   const remove = new Set(change.remove ?? []);
   const put = new Map((change.put ?? []).map((s) => [s.id, s]));
   const out = strokes.filter((s) => !remove.has(s.id) && !put.has(s.id));
-  out.push(...put.values());
+  for (const s of put.values()) out.push(s); // no spread: a big lasso edit can hold thousands of strokes
   return out.sort(byCreated);
 }
 

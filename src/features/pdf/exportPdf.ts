@@ -104,12 +104,10 @@ export async function exportDocumentPdf(input: ExportInput): Promise<Uint8Array>
       }
     } else {
       target = out.addPage([page.width, page.height]);
-      target.pushOperators(
-        pushGraphicsState(),
-        concatTransformationMatrix(...matrix),
-        ...templateOps(page),
-        popGraphicsState(),
-      );
+      const ops: PDFOperator[] = [pushGraphicsState(), concatTransformationMatrix(...matrix)];
+      append(ops, templateOps(page));
+      ops.push(popGraphicsState());
+      pushInBatches(target, ops);
     }
 
     if (strokes.length) drawInk(out, target, page, matrix, strokes);
@@ -137,9 +135,25 @@ function drawInk(doc: PDFDocument, target: PDFPage, page: Page, matrix: Matrix, 
     ops.push(pushGraphicsState(), setGraphicsState(alpha), drawObject(xobject), popGraphicsState());
   }
 
-  for (const s of strokes) if (s.tool !== 'highlighter') ops.push(...strokeOps(s));
+  for (const s of strokes) if (s.tool !== 'highlighter') append(ops, strokeOps(s));
   ops.push(popGraphicsState());
-  target.pushOperators(...ops);
+  pushInBatches(target, ops);
+}
+
+/**
+ * A densely written page produces hundreds of thousands of PDF operators.
+ * Spreading them into one call (`fn(...ops)`) overflows the call stack,
+ * especially in Safari, which allows far fewer arguments than Chrome. Append
+ * with loops and hand them to pdf-lib in modest batches instead.
+ */
+const OPERATOR_BATCH = 2000;
+
+function append<T>(target: T[], items: readonly T[]): void {
+  for (const item of items) target.push(item);
+}
+
+export function pushInBatches(page: PDFPage, ops: readonly PDFOperator[]): void {
+  for (let i = 0; i < ops.length; i += OPERATOR_BATCH) page.pushOperators(...ops.slice(i, i + OPERATOR_BATCH));
 }
 
 /** PDF operators for one stroke, in view space (y down). */
@@ -150,7 +164,7 @@ export function strokeOps(s: Stroke): PDFOperator[] {
   if (s.tool === 'pen') {
     const circles = penCircles(s.points, s.width);
     const ops: PDFOperator[] = [setFillingRgbColor(r, g, b)];
-    for (const c of circles) ops.push(...circleOps(c));
+    for (const c of circles) append(ops, circleOps(c));
     for (let i = 0; i < circles.length - 1; i++) {
       const hull = capsuleHull(circles[i]!, circles[i + 1]!);
       if (!hull) continue;
@@ -207,7 +221,7 @@ function templateOps(page: Page): PDFOperator[] {
   rule(g.accentLines, TEMPLATE_STYLE.accent.color, TEMPLATE_STYLE.accent.width);
   if (g.dots.length) {
     ops.push(setFillingRgbColor(...hexToRgb(TEMPLATE_STYLE.dot.color)));
-    for (const d of g.dots) ops.push(...circleOps({ x: d.x, y: d.y, r: TEMPLATE_STYLE.dot.radius }));
+    for (const d of g.dots) append(ops, circleOps({ x: d.x, y: d.y, r: TEMPLATE_STYLE.dot.radius }));
     ops.push(fill());
   }
   return ops;

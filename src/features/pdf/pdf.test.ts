@@ -180,6 +180,36 @@ describe('exportDocumentPdf', () => {
     expect(out.getPage(1).getRotation().angle).toBe(90);
   });
 
+  it('exports pages packed with handwriting without overflowing the call stack', async () => {
+    // Regression: spreading every PDF operator of a dense page into one call threw
+    // "Maximum call stack size exceeded" (Safari's argument limit is lowest).
+    const page: Page = { id: 'p', documentId: 'd', width: 612, height: 792, background: { kind: 'template', template: 'dot-grid' }, createdAt: 0, updatedAt: 0 };
+    const dense: Stroke[] = Array.from({ length: 400 }, (_, n) =>
+      stroke(
+        `s${n}`,
+        Array.from({ length: 150 }, (_, i) => ({ x: 40 + (i % 50) * 10 + Math.sin(i) * 3, y: 60 + n * 1.7, pressure: 0.5, t: i * 8 })),
+        n % 10 === 0 ? 'highlighter' : 'pen',
+        'p',
+      ),
+    );
+    // Plus one enormous scribble: ~20,000 points in a single stroke.
+    const scribble = stroke(
+      'long',
+      Array.from({ length: 20_000 }, (_, i) => ({ x: 306 + Math.cos(i / 40) * (i / 80), y: 396 + Math.sin(i / 40) * (i / 80), pressure: 0.6, t: i })),
+      'pen',
+      'p',
+    );
+    const bytes = await exportDocumentPdf({
+      title: 'Dense',
+      pages: [page],
+      strokesByPage: new Map([['p', [...dense, scribble]]]),
+      loadPdf: () => Promise.reject(new Error('none')),
+    });
+    const out = await PDFDocument.load(bytes);
+    expect(out.getPageCount()).toBe(1);
+    expect(bytes.length).toBeGreaterThan(100_000);
+  }, 60_000);
+
   it('embeds uploaded images as full pages under the ink', async () => {
     const png = Uint8Array.from(
       atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='),

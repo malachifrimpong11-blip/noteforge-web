@@ -129,7 +129,8 @@ export class AudioRepo {
               pageId: first.pageId,
               title: `Recording ${existing + 1} (recovered)`,
               mimeType: first.mimeType,
-              durationMs: Math.max(...parts.map((p) => p.elapsedMs)),
+              // reduce, not Math.max(...): one chunk per second means tens of thousands for long recordings.
+              durationMs: parts.reduce((m, p) => Math.max(m, p.elapsedMs), 0),
               sizeBytes: size,
               createdAt: first.createdAt,
             };

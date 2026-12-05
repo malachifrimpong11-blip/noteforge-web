@@ -714,7 +714,7 @@ export class InkEngine {
       for (const s of current) {
         const pieces = eraseFromStroke(s, a.last, pagePt, radius);
         if (pieces === null) next.push(s);
-        else next.push(...pieces);
+        else for (const piece of pieces) next.push(piece);
       }
     }
     a.last = pagePt;

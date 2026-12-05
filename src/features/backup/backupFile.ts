@@ -211,7 +211,7 @@ export function describeBackupSet(manifests: readonly BackupManifest[]): BackupS
       files: sum('files'),
       recordings: sum('recordings'),
       // Every part carries all folders.
-      folders: Math.max(...unique.map((m) => m.counts.folders ?? 0)),
+      folders: unique.reduce((m, x) => Math.max(m, x.counts.folders ?? 0), 0),
       pages: sum('pages'),
       strokes: sum('strokes'),
     },

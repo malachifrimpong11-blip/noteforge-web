@@ -120,6 +120,11 @@ describe('history', () => {
     ]);
   });
 
+  it('applies very large edits (e.g. a lasso over a whole dense page) without overflowing the stack', () => {
+    const many = Array.from({ length: 100_000 }, (_, i) => stroke(`m${i}`, i));
+    expect(applyChange([], { put: many })).toHaveLength(100_000);
+  });
+
   it('inverts adds, removes and replacements', () => {
     const before = [a, b];
     const change = { put: [c, { ...a, color: 'red' }], remove: ['b'] };
