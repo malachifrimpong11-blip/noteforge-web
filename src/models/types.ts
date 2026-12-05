@@ -64,6 +64,11 @@ export interface NoteDocument {
   defaultTemplate: PageTemplate;
   /** Ordered page ids; the single source of truth for page order. */
   pageIds: Id[];
+  /**
+   * Named sections (dividers) in display order. Absent or empty means the
+   * notebook isn't divided; once it has sections, every page belongs to one.
+   */
+  sections?: Section[];
   tags: string[];
   coverColor: string;
   createdAt: EpochMs;
@@ -80,6 +85,13 @@ export type PageBackground =
   | { kind: 'pdf'; pdfId: Id; pdfPageIndex: number }
   | { kind: 'image'; imageId: Id };
 
+/** A divider inside a notebook, holding some of its pages. */
+export interface Section {
+  id: Id;
+  name: string;
+  color: string;
+}
+
 export interface Page {
   id: Id;
   documentId: Id;
@@ -87,6 +99,8 @@ export interface Page {
   width: number;
   height: number;
   background: PageBackground;
+  /** The section this page belongs to, when its notebook has sections. */
+  sectionId?: Id | null;
   createdAt: EpochMs;
   updatedAt: EpochMs;
 }

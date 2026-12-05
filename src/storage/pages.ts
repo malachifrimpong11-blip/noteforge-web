@@ -1,12 +1,18 @@
 import { newId } from '../models/ids';
 import { pageDimensions } from '../models/paper';
+import { lastPageIdOfSection } from '../models/sections';
 import type { Id, Page, PageTemplate } from '../models/types';
 import { must, type RepoContext } from './context';
 import { guard, InvalidOperationError } from './errors';
 
 export interface AddPageInput {
-  /** Insert after this page; omitted = append at the end. */
+  /** Insert after this page; omitted = append at the end (of the section, if given). */
   afterPageId?: Id;
+  /**
+   * Section for the new page. Defaults to the section of `afterPageId`. With no
+   * `afterPageId`, the page goes after the section's last page.
+   */
+  sectionId?: Id | null;
   template?: PageTemplate;
 }
 
@@ -35,17 +41,25 @@ export class PageRepo {
       db.transaction('rw', [db.documents, db.pages], async () => {
         const doc = must(await db.documents.get(documentId), 'Document', documentId);
         const t = this.ctx.now();
+        const after = input.afterPageId ? await db.pages.get(input.afterPageId) : undefined;
+        const sectionId = input.sectionId !== undefined ? input.sectionId : (after?.sectionId ?? null);
+        let anchor = input.afterPageId;
+        if (!anchor && sectionId) {
+          const pages = new Map((await db.pages.where('documentId').equals(documentId).toArray()).map((p) => [p.id, p]));
+          anchor = lastPageIdOfSection(doc, pages, sectionId);
+        }
         const page: Page = {
           id: newId(),
           documentId,
           ...pageDimensions(doc.paper),
           background: { kind: 'template', template: input.template ?? doc.defaultTemplate },
+          ...(sectionId ? { sectionId } : {}),
           createdAt: t,
           updatedAt: t,
         };
         await db.pages.add(page);
         await db.documents.update(documentId, {
-          pageIds: insertAfter(doc.pageIds, page.id, input.afterPageId),
+          pageIds: insertAfter(doc.pageIds, page.id, anchor),
           updatedAt: t,
         });
         return page;

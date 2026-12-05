@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Id, Page, PageTemplate, Stroke } from '../../models/types';
+import type { Id, Page, PageTemplate, Section, Stroke } from '../../models/types';
 import { renderThumbnail, type BackgroundProvider } from '../canvas/renderer';
 import { ActionMenu, type MenuAction } from '../../ui/ActionMenu';
 import { Icon } from '../../ui/Icon';
@@ -14,6 +14,8 @@ export interface PageActions {
   onDelete: (page: Page) => void;
   onMove: (pageId: Id, toIndex: number) => void;
   onTemplate: (pageId: Id, template: PageTemplate) => void;
+  /** Moves a page into another section of a divided notebook. */
+  onMoveToSection?: (pageId: Id, sectionId: Id) => void;
 }
 
 interface PageStripProps extends PageActions {
@@ -25,6 +27,11 @@ interface PageStripProps extends PageActions {
   /** PDF page bitmaps, and a counter that changes when new ones arrive. */
   background?: BackgroundProvider | undefined;
   backgroundVersion?: number;
+  /** The notebook's sections, when it's divided; `pages` are the active section's. */
+  sections?: Section[];
+  activeSectionId?: Id | null;
+  /** Pages in the whole notebook (a notebook keeps at least one). Defaults to `pages.length`. */
+  totalPageCount?: number;
 }
 
 const THUMB_WIDTH = 76;
@@ -63,7 +70,15 @@ export function PageStrip(p: PageStripProps) {
         if (t !== current) list.push({ label, icon: 'layout-paged', onSelect: () => p.onTemplate(page.id, t) });
       }
     }
-    if (p.pages.length > 1) list.push({ label: 'Delete page', icon: 'trash', danger: true, onSelect: () => p.onDelete(page) });
+    if (p.onMoveToSection) {
+      for (const section of p.sections ?? []) {
+        if (section.id === p.activeSectionId) continue;
+        list.push({ label: `Move to “${section.name}”`, icon: 'move', onSelect: () => p.onMoveToSection?.(page.id, section.id) });
+      }
+    }
+    if ((p.totalPageCount ?? p.pages.length) > 1) {
+      list.push({ label: 'Delete page', icon: 'trash', danger: true, onSelect: () => p.onDelete(page) });
+    }
     return list;
   };
 

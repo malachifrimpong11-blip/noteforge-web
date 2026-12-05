@@ -135,14 +135,19 @@ export class FilesRepo {
     );
   }
 
-  /** Inserts a file's pages into an existing document after `afterPageId` (or at the end). */
-  insertPages(documentId: Id, file: UploadFile, afterPageId?: Id): Promise<Page[]> {
+  /**
+   * Inserts a file's pages into an existing document after `afterPageId` (or at
+   * the end). In a divided notebook they join that page's section, or `sectionId`.
+   */
+  insertPages(documentId: Id, file: UploadFile, afterPageId?: Id, sectionId?: Id | null): Promise<Page[]> {
     const { db } = this.ctx;
     return guard(() =>
       db.transaction('rw', allTables(db), async () => {
         const doc = must(await db.documents.get(documentId), 'Document', documentId);
         const t = this.ctx.now();
         const built = buildPages(file, documentId, t);
+        const section = sectionId !== undefined ? sectionId : afterPageId ? ((await db.pages.get(afterPageId))?.sectionId ?? null) : null;
+        if (section) for (const p of built.pages) p.sectionId = section;
         await this.storeAssets(built);
         await db.pages.bulkAdd(built.pages);
         let pageIds = doc.pageIds;

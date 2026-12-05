@@ -70,6 +70,7 @@ describe('Document editor', () => {
 
   it('switches to pen-only the first time an Apple Pencil touches the page', async () => {
     await openNotebook();
+    await screen.findByRole('button', { name: 'Page 1' }); // the engine has its pages
     fireEvent.pointerDown(screen.getByLabelText('Page canvas'), { pointerType: 'pen', pointerId: 5, button: 0 });
     expect(await screen.findByText(/Apple Pencil detected/)).toBeTruthy();
     await waitFor(async () => expect(await storage.settings.get()).toMatchObject({ penOnly: true, penOnlyChosen: true }));
@@ -197,5 +198,53 @@ describe('Document editor audio', () => {
     await user.click(within(panel).getByRole('button', { name: /Delete recording/ }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /Recordings/ })).toBeNull());
     expect(await storage.audio.listForDocument(doc.id)).toEqual([]);
+  });
+  it('divides a notebook into sections you can switch between, edit and delete', async () => {
+    const doc = await openNotebook();
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'Page 1' });
+
+    await user.click(screen.getByRole('button', { name: 'Add page or file' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Divide into sections…' }));
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/stay together in a section called “General”/)).toBeTruthy();
+    await user.type(within(dialog).getByLabelText('Name'), 'Homework');
+    await user.click(within(dialog).getByRole('button', { name: 'Create section' }));
+
+    // The new section opens, showing only its own (new, blank) page.
+    const homework = await screen.findByRole('tab', { name: /Homework/ });
+    await waitFor(() => expect(homework.getAttribute('aria-selected')).toBe('true'));
+    const general = screen.getByRole('tab', { name: /General/ });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Page \d+$/ })).toHaveLength(1));
+
+    // New pages go into the open section.
+    await user.click(screen.getByRole('button', { name: 'Add page at end' }));
+    await screen.findByRole('button', { name: 'Page 2' });
+    await user.click(general);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Page \d+$/ })).toHaveLength(1));
+    expect(general.textContent).toContain('1');
+
+    // Move General's page into Homework: General is left empty.
+    await user.click(screen.getByRole('button', { name: 'Actions for page 1' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Move to “Homework”' }));
+    expect(await screen.findByText(/has no pages yet/)).toBeTruthy();
+    expect((await storage.pages.get(doc.pageIds[0]!)).sectionId).toBe((await storage.documents.get(doc.id)).sections![1]!.id);
+
+    // Rename it, then delete it.
+    await user.click(screen.getByRole('button', { name: 'Actions for section General' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Rename or recolour…' }));
+    dialog = screen.getByRole('dialog');
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'Old notes');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await screen.findByRole('tab', { name: /Old notes/ });
+
+    await user.click(screen.getByRole('button', { name: 'Actions for section Old notes' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete section' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete section' }));
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /Old notes/ })).toBeNull());
+    expect((await storage.documents.get(doc.id)).sections?.map((x) => x.name)).toEqual(['Homework']);
+    // Back on Homework, with all three pages.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Page \d+$/ })).toHaveLength(3));
   });
 });

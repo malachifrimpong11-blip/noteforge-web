@@ -65,6 +65,7 @@ function FolderItem({
 
 function DocumentItem({ doc, view, now, onOpenDocument, onDocumentMenu }: ItemCollectionProps & { doc: NoteDocument }) {
   const pages = doc.pageIds.length;
+  const sections = doc.sections?.length ?? 0;
   const landscape = doc.paper.orientation === 'landscape';
   const press = useLongPress<HTMLButtonElement>((el) => onDocumentMenu(doc, el));
   return (
@@ -88,6 +89,7 @@ function DocumentItem({ doc, view, now, onOpenDocument, onDocumentMenu }: ItemCo
           <span className="item__title">{doc.title}</span>
           <span className="item__meta">
             {formatRelativeTime(doc.updatedAt, now)} · {pages} {pages === 1 ? 'page' : 'pages'}
+            {sections > 0 && ` · ${sections} ${sections === 1 ? 'section' : 'sections'}`}
           </span>
           {doc.tags.length > 0 && (
             <span className="item__tags">

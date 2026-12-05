@@ -209,8 +209,14 @@ export class InkEngine {
   // =========================================================================
 
   /** Replaces the page list (after add/delete/reorder). Strokes of removed pages are dropped. */
-  setPages(pages: Page[]): void {
+  /**
+   * Sets the pages on screen. Ink (and undo history) is forgotten for pages no
+   * longer listed, except those in `keepInkFor`: pages of the notebook that are
+   * just in another section.
+   */
+  setPages(pages: Page[], keepInkFor?: Iterable<Id>): void {
     const ids = new Set(pages.map((p) => p.id));
+    if (keepInkFor) for (const id of keepInkFor) ids.add(id);
     for (const id of this.strokes.keys()) {
       if (!ids.has(id)) {
         this.strokes.delete(id);

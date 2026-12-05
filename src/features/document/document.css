@@ -356,3 +356,133 @@
     width: 104px;
   }
 }
+
+/* ---- sections (binder dividers) ------------------------------------------ */
+
+.section-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 10px 0;
+  background: var(--surface, #fff);
+  border-bottom: 1px solid var(--line);
+  min-height: 44px;
+}
+
+.section-tabs__list {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.section-tabs__list::-webkit-scrollbar {
+  display: none;
+}
+
+.section-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-top: 4px solid var(--section);
+  border-radius: 10px 10px 0 0;
+  background: #f4f2ee;
+  background: color-mix(in srgb, var(--section) 8%, #f4f2ee);
+}
+
+.section-tab--active {
+  background: #fff;
+  box-shadow: 0 -2px 6px rgb(0 0 0 / 6%);
+}
+
+.section-tab__open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: inherit;
+  cursor: pointer;
+  max-width: 220px;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.section-tab--active .section-tab__open {
+  font-weight: 600;
+  padding-right: 2px;
+}
+
+.section-tab__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--section);
+  flex: none;
+}
+
+.section-tab__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-tab__count {
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+  font-weight: 400;
+}
+
+.section-tab__more {
+  margin-right: 4px;
+}
+
+.section-tabs__add {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-height: 38px;
+  margin-bottom: 2px;
+  padding: 0 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+}
+
+.section-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted, #6b7280);
+  pointer-events: none;
+}
+
+.section-empty > * {
+  pointer-events: auto;
+}
+
+.thumb__section {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}

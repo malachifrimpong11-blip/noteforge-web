@@ -18,7 +18,8 @@ interface Options {
   getCurrentPageId: () => Id | null;
   /** Changes whenever ink changes, so the sync timeline is rebuilt. */
   inkVersion: number;
-  pageIds: readonly Id[];
+  /** Brings a page into view (switching section if needed) while following playback. */
+  showPage: (pageId: Id) => void;
 }
 
 export interface AudioSession {
@@ -57,7 +58,7 @@ export interface AudioSession {
   deleteClip: (id: Id) => void;
 }
 
-export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVersion, pageIds }: Options): AudioSession {
+export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVersion, showPage }: Options): AudioSession {
   const storage = useStorage();
   const { show, run } = useToast();
   const clips = useLiveQuery(() => storage.audio.listForDocument(documentId), [storage, documentId]) ?? [];
@@ -339,11 +340,8 @@ export function useAudioSession({ documentId, getEngine, getCurrentPageId, inkVe
     const pageId = pageAt(timeline, currentMs);
     if (!pageId || pageId === followedPage.current) return;
     followedPage.current = pageId;
-    if (pageId !== getCurrentPageId()) {
-      const index = pageIds.indexOf(pageId);
-      if (index >= 0) getEngine()?.goToPage(index);
-    }
-  }, [panelOpen, follow, playing, timeline, currentMs, pageIds, getEngine, getCurrentPageId]);
+    if (pageId !== getCurrentPageId()) showPage(pageId);
+  }, [panelOpen, follow, playing, timeline, currentMs, showPage, getCurrentPageId]);
 
   const durationMs = activeClip?.durationMs ?? 0;
 

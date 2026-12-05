@@ -7,6 +7,7 @@ import { FilesRepo } from './files';
 import { FolderRepo } from './folders';
 import { PageRepo } from './pages';
 import { PdfRepo } from './pdfs';
+import { SectionRepo } from './sections';
 import { SettingsRepo } from './settings';
 import { StrokeRepo } from './strokes';
 
@@ -20,6 +21,7 @@ export interface Storage {
   pdfs: PdfRepo;
   files: FilesRepo;
   backup: BackupRepo;
+  sections: SectionRepo;
   settings: SettingsRepo;
 }
 
@@ -35,6 +37,7 @@ export function createStorage(db: NoteForgeDB = new NoteForgeDB(), now: () => nu
     pdfs: new PdfRepo(ctx),
     files: new FilesRepo(ctx),
     backup: new BackupRepo(ctx),
+    sections: new SectionRepo(ctx),
     settings: new SettingsRepo(ctx),
   };
 }

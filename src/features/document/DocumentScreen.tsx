@@ -2,7 +2,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettings, useStorage } from '../../app/StorageContext';
 import { useToast } from '../../app/toasts';
-import type { AppSettings, Id, NoteDocument, Page, Stroke } from '../../models/types';
+import { COVER_COLORS } from '../../models/defaults';
+import { orderPagesBySection, sectionsOf } from '../../models/sections';
+import type { AppSettings, Id, NoteDocument, Page, Section, Stroke } from '../../models/types';
 import { ActionMenu } from '../../ui/ActionMenu';
 import { ConfirmDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
@@ -20,6 +22,7 @@ import type { PageChange } from '../canvas/history';
 import { InkEngine, type EngineState, type EraserMode, type ToolKind } from '../canvas/InkEngine';
 import { EditorToolBar, EditorTopBar } from './EditorToolbar';
 import { PageStrip } from './PageStrip';
+import { SectionDialog, SectionTabs } from './SectionTabs';
 import { SelectionBar } from './SelectionBar';
 import { isInkTool, TOOL_KEYS } from './tools';
 import './document.css';
@@ -98,6 +101,43 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   const [backgroundProvider, setBackgroundProvider] = useState<PdfPageRenderer['provider'] | undefined>(undefined);
   const pdfRendererRef = useRef<PdfPageRenderer | null>(null);
 
+  // ---- sections ---------------------------------------------------------------
+  // A divided notebook shows one section at a time; the engine and page strip
+  // only see that section's pages.
+
+  const sections = sectionsOf(doc);
+  const sectionKey = `noteforge-section-${doc.id}`;
+  const [activeSectionId, setActiveSectionIdState] = useState<Id | null>(() => {
+    try {
+      return localStorage.getItem(sectionKey);
+    } catch {
+      return null;
+    }
+  });
+  const setActiveSectionId = useCallback(
+    (id: Id) => {
+      setActiveSectionIdState(id);
+      try {
+        localStorage.setItem(sectionKey, id);
+      } catch {
+        // Private mode etc.: just don't remember it.
+      }
+    },
+    [sectionKey],
+  );
+  const activeSection: Section | null = sections.find((s) => s.id === activeSectionId) ?? sections[0] ?? null;
+  const visiblePages = useMemo(
+    () => (pages && activeSection ? pages.filter((p) => p.sectionId === activeSection.id) : pages),
+    [pages, activeSection],
+  );
+  const sectionCounts = useMemo(() => {
+    const counts = new Map<Id, number>();
+    for (const p of pages ?? []) if (p.sectionId) counts.set(p.sectionId, (counts.get(p.sectionId) ?? 0) + 1);
+    return counts;
+  }, [pages]);
+  const [sectionDialog, setSectionDialog] = useState<{ section?: Section } | null>(null);
+  const [deletingSection, setDeletingSection] = useState<Section | null>(null);
+
   // ---- engine lifecycle -------------------------------------------------------
 
   const persist = useCallback(
@@ -145,9 +185,10 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   }, [doc.id, storage]);
 
   // Mirror the page list into the engine; load ink for pages it hasn't seen (new or duplicated).
+  const shownSection = useRef<Id | null>(null);
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine || !loaded || !pages) return;
+    if (!engine || !loaded || !pages || !visiblePages) return;
     for (const page of pages) {
       if (engine.hasStrokesFor(page.id)) continue;
       engine.setPageStrokes(page.id, []);
@@ -156,14 +197,18 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         setVersions((v) => new Map(v).set(page.id, (v.get(page.id) ?? 0) + 1));
       });
     }
-    engine.setPages(pages);
+    engine.setPages(visiblePages, pages.map((p) => p.id));
     const target = pendingPage.current;
-    const index = target ? pages.findIndex((p) => p.id === target) : -1;
+    const index = target ? visiblePages.findIndex((p) => p.id === target) : -1;
+    const sectionChanged = (activeSection?.id ?? null) !== shownSection.current;
+    shownSection.current = activeSection?.id ?? null;
     if (index >= 0) {
       pendingPage.current = null;
       engine.goToPage(index);
+    } else if (sectionChanged) {
+      engine.goToPage(0);
     }
-  }, [pages, loaded, storage]);
+  }, [pages, visiblePages, activeSection, loaded, storage]);
 
   useEffect(() => {
     engineRef.current?.setLayoutMode(doc.layout);
@@ -175,21 +220,34 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
 
   // ---- audio ------------------------------------------------------------------
 
-  const pageList = pages ?? [];
+  const pageList = visiblePages ?? [];
   const currentIndex = engineState?.pageIndex ?? 0;
   const currentPageIdRef = useRef<Id | null>(null);
   currentPageIdRef.current = pageList[currentIndex]?.id ?? null;
   const inkVersion = useMemo(() => [...versions.values()].reduce((a, b) => a + b, loaded ? 1 : 0), [versions, loaded]);
   const getEngine = useCallback(() => engineRef.current, []);
   const getCurrentPageId = useCallback(() => currentPageIdRef.current, []);
-  const pageIds = useMemo(() => pageList.map((p) => p.id), [pageList]);
+  // Show any page of the notebook, switching section first if it's in another one.
+  const showPageRef = useRef<(pageId: Id) => void>(() => undefined);
+  showPageRef.current = (pageId) => {
+    const page = pages?.find((p) => p.id === pageId);
+    if (!page) return;
+    if (activeSection && page.sectionId && page.sectionId !== activeSection.id) {
+      pendingPage.current = pageId;
+      setActiveSectionId(page.sectionId);
+      return;
+    }
+    const index = pageList.findIndex((p) => p.id === pageId);
+    if (index >= 0) engineRef.current?.goToPage(index);
+  };
+  const showPage = useCallback((pageId: Id) => showPageRef.current(pageId), []);
 
-  const audio = useAudioSession({ documentId: doc.id, getEngine, getCurrentPageId, inkVersion, pageIds });
+  const audio = useAudioSession({ documentId: doc.id, getEngine, getCurrentPageId, inkVersion, showPage });
 
   // ---- file backgrounds (PDF pages, uploaded images) -------------------------
 
-  const hasPdfPages = pageList.some((p) => p.background.kind === 'pdf');
-  const hasImagePages = pageList.some((p) => p.background.kind === 'image');
+  const hasPdfPages = (pages ?? []).some((p) => p.background.kind === 'pdf');
+  const hasImagePages = (pages ?? []).some((p) => p.background.kind === 'image');
   const imageCacheRef = useRef<ImageCache | null>(null);
   useEffect(() => {
     if (!loaded || (!hasPdfPages && !hasImagePages)) return;
@@ -235,7 +293,7 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
       for (const file of files) {
         try {
           const prepared = await prepareFile(file);
-          const pages = await storage.files.insertPages(doc.id, prepared, after);
+          const pages = await storage.files.insertPages(doc.id, prepared, after, after ? undefined : activeSection?.id);
           firstNew ??= pages[0]?.id ?? null;
           after = pages[pages.length - 1]?.id ?? after;
           added += pages.length;
@@ -252,17 +310,20 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
   // Each export builds a File, then the Save dialog hands it to the iPad share sheet.
   const [saveJob, setSaveJob] = useState<SaveJob | null>(null);
 
-  const exportPdf = () =>
+  /** Exports the open section, or the whole notebook (sections in tab order) when `whole`. */
+  const exportPdf = (whole = true) => {
+    const exportPages = whole ? orderPagesBySection(doc, pages ?? []) : pageList;
+    const title = whole || !activeSection ? doc.title : `${doc.title} - ${activeSection.name}`;
     setSaveJob({
-      title: 'Export as PDF',
+      title: whole ? 'Export as PDF' : `Export “${activeSection?.name ?? ''}” as PDF`,
       prepare: async () => {
         const engine = engineRef.current;
         if (!engine) throw new Error('The notebook isn’t ready yet.');
         const { exportDocumentPdf } = await import('../pdf/exportPdf');
         const bytes = await exportDocumentPdf({
-          title: doc.title,
-          pages: pageList,
-          strokesByPage: new Map(pageList.map((p) => [p.id, engine.getStrokes(p.id)])),
+          title,
+          pages: exportPages,
+          strokesByPage: new Map(exportPages.map((p) => [p.id, engine.getStrokes(p.id)])),
           loadPdf: (pdfId) => storage.pdfs.getData(pdfId),
           rasterize: async (page, scale) => {
             const renderer = pdfRendererRef.current;
@@ -278,9 +339,10 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
             return { bytes: await canvasToBytes(await cache.get(imageId), format), format };
           },
         });
-        return new File([new Uint8Array(bytes)], safeFileName(doc.title, 'pdf'), { type: 'application/pdf' });
+        return new File([new Uint8Array(bytes)], safeFileName(title, 'pdf'), { type: 'application/pdf' });
       },
     });
+  };
 
   const exportPagePng = () => {
     const page = pageList[currentIndex];
@@ -407,12 +469,38 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
 
   const addPage = (afterPageId?: Id) =>
     void run(async () => {
-      pendingPage.current = (await storage.pages.add(doc.id, afterPageId ? { afterPageId } : {})).id;
+      pendingPage.current = (
+        await storage.pages.add(doc.id, afterPageId ? { afterPageId } : activeSection ? { sectionId: activeSection.id } : {})
+      ).id;
     });
   const duplicatePage = (pageId: Id) =>
     void run(async () => {
       pendingPage.current = (await storage.pages.duplicate(pageId)).id;
     });
+
+  // ---- section actions --------------------------------------------------------
+
+  const saveSection = (name: string, color: string) => {
+    const editing = sectionDialog?.section;
+    setSectionDialog(null);
+    if (editing) {
+      void run(async () => {
+        if (name !== editing.name) await storage.sections.rename(doc.id, editing.id, name);
+        if (color !== editing.color) await storage.sections.setColor(doc.id, editing.id, color);
+      });
+      return;
+    }
+    void run(async () => {
+      const { section, page } = await storage.sections.add(doc.id, { name, color });
+      pendingPage.current = page.id;
+      setActiveSectionId(section.id);
+    }, `Section “${name}” added`);
+  };
+
+  const movePageToSection = (pageId: Id, sectionId: Id) => {
+    const target = sections.find((s) => s.id === sectionId);
+    void run(() => storage.sections.movePage(pageId, sectionId), target ? `Moved to “${target.name}”` : undefined);
+  };
 
   const selectionHasAudio = (() => {
     const sel = engineState?.selection;
@@ -462,6 +550,18 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         onEraserMode={setEraserMode}
         onEraserSize={setEraserSize}
       />
+      {sections.length > 0 && (
+        <SectionTabs
+          sections={sections}
+          activeId={activeSection?.id ?? null}
+          counts={sectionCounts}
+          onSelect={setActiveSectionId}
+          onNew={() => setSectionDialog({})}
+          onEdit={(section) => setSectionDialog({ section })}
+          onMove={(section, to) => void run(() => storage.sections.move(doc.id, section.id, to))}
+          onDelete={setDeletingSection}
+        />
+      )}
       {audio.recordStatus !== 'idle' && <RecordingBar audio={audio} />}
       <div className="editor__body">
         {pagesOpen && (
@@ -479,11 +579,23 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
             onDelete={setDeleting}
             onMove={(pageId, to) => void run(() => storage.pages.move(doc.id, pageId, to))}
             onTemplate={(pageId, t) => void run(() => storage.pages.setTemplate(pageId, t))}
+            sections={sections}
+            totalPageCount={pages?.length ?? 0}
+            activeSectionId={activeSection?.id ?? null}
+            onMoveToSection={movePageToSection}
           />
         )}
         <div className="editor__stage" ref={stageRef}>
           {/* The engine owns this element: canvases, touch-action:none, pointer handling. */}
           <div className="editor__canvas" ref={hostRef} data-tool={effectiveTool} aria-label="Page canvas" role="img" />
+          {activeSection && visiblePages?.length === 0 && (
+            <div className="section-empty">
+              <p>“{activeSection.name}” has no pages yet.</p>
+              <button type="button" className="btn" onClick={() => addPage()}>
+                Add a page
+              </button>
+            </div>
+          )}
           {engineState?.selection && (
             <SelectionBar
               selection={engineState.selection}
@@ -550,7 +662,12 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
           label="Export"
           onClose={() => setExportAnchor(null)}
           actions={[
-            { label: 'Export as PDF', icon: 'pdf', onSelect: exportPdf },
+            ...(activeSection
+              ? [
+                  { label: `Export “${activeSection.name}” as PDF`, icon: 'pdf' as const, onSelect: () => exportPdf(false) },
+                  { label: 'Export whole notebook as PDF', icon: 'pdf' as const, onSelect: () => exportPdf(true) },
+                ]
+              : [{ label: 'Export as PDF', icon: 'pdf' as const, onSelect: () => exportPdf(true) }]),
             { label: `Export page ${currentIndex + 1} as PNG`, icon: 'export', onSelect: exportPagePng },
             ...originals.map((f) => ({
               label: `Save original: ${f.fileName}`,
@@ -577,6 +694,11 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
               icon: 'import',
               onSelect: () => chooseFilesToInsert(pageList[currentIndex]?.id),
             },
+            {
+              label: sections.length ? 'New section…' : 'Divide into sections…',
+              icon: 'folder',
+              onSelect: () => setSectionDialog({}),
+            },
           ]}
         />
       )}
@@ -594,6 +716,34 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
         }}
       />
       {audio.panelOpen && <PlaybackBar audio={audio} onClose={() => audio.setPanelOpen(false)} />}
+      {sectionDialog && (
+        <SectionDialog
+          {...(sectionDialog.section ? { section: sectionDialog.section } : {})}
+          defaultColor={COVER_COLORS[(sections.length + (sections.length ? 0 : 1)) % COVER_COLORS.length]}
+          {...(sections.length === 0
+            ? { note: 'Your existing pages stay together in a section called “General”, which you can rename.' }
+            : {})}
+          onSave={saveSection}
+          onClose={() => setSectionDialog(null)}
+        />
+      )}
+      {deletingSection && (
+        <ConfirmDialog
+          title="Delete section?"
+          message={(() => {
+            const n = sectionCounts.get(deletingSection.id) ?? 0;
+            return `“${deletingSection.name}” and its ${n} ${n === 1 ? 'page' : 'pages'} (with their ink) will be permanently deleted.`;
+          })()}
+          confirmLabel="Delete section"
+          danger
+          onClose={() => setDeletingSection(null)}
+          onConfirm={() => {
+            const section = deletingSection;
+            setDeletingSection(null);
+            void run(() => storage.sections.delete(doc.id, section.id), 'Section deleted');
+          }}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title="Delete page?"
