@@ -56,6 +56,28 @@ all code, pdf.js fonts and decoders are precached, and your notes live in Indexe
 device. New versions download in the background and show a *Reload* banner; nothing
 updates mid-note.
 
+## Backing up your notes
+
+Notes live on the device, so back them up to a file you keep somewhere else:
+
+- **Back up** (sidebar › Backup) saves the whole library (notebooks, ink, uploaded PDFs
+  and photos, recordings, folders and tags) as one `NoteForge backup <date>.noteforge`
+  file. On iPad, **Save to Files…** opens the share sheet: pick iCloud Drive, Google Drive,
+  Dropbox, AirDrop… Elsewhere it downloads.
+- **Restore…** opens a backup file and shows what's in it. *Add to my library* keeps
+  what's on the device and brings back everything in the backup (shared notes reset to the
+  backup's version); *Replace library* (after a confirmation) makes the device match the
+  backup exactly. Use it to move your notes to a new iPad.
+- The sidebar shows when you last backed up and turns orange after 7 days without one.
+- **Big libraries are saved in parts** of about 100 MB (`… (part 2 of 3).noteforge`), each
+  built only when you tap it, so memory use stays small however much you've recorded. A
+  notebook is never split across parts, and every part restores on its own; choose all
+  the parts together in Restore (missing parts are flagged, and can be added later).
+- The file is a zip: `manifest.json`, `library.json`, `ink.f32` (all pen points, packed
+  float32, so ink is restored exactly), and the original audio, PDF and image files.
+  Bad, damaged, mixed-up or newer-version files are refused with a clear message, never
+  half-restored. Version-1 backups (before parts) still restore.
+
 ## Layout
 
 ```
@@ -70,6 +92,7 @@ src/
   features/audio/     Recorder, player, stroke/audio sync, recording + playback bars
   features/pdf/       pdf.js import + page bitmaps, pdf-lib export, PNG export
   features/files/     Upload preparation (type detection, image decoding), image cache
+  features/backup/    .noteforge backup file format, Back up / Restore UI, reminder
   sw/                 Service worker and its (tested) routing/precache logic
   test/               Vitest setup and fixtures
   styles/             Global CSS (iPad tap targets, safe areas)
@@ -113,7 +136,9 @@ being drawn, lasso, selection, eraser cursor). It redraws only when something ch
 
 - **Recording** uses `MediaRecorder` with the first supported type of `audio/mp4` (AAC,
   Safari), `audio/webm;codecs=opus` (Chrome), `audio/ogg;codecs=opus` (Firefox), else
-  the browser default. An `AnalyserNode` on the mic drives the live level meter. Pause
+  the browser default. It asks for a mono microphone and a speech-quality 48 kbps
+  (about 20 MB per recorded hour, half the usual default); measured at 52 kbps for mono
+  AAC and 48 kbps for Opus in Chromium. Browsers may ignore the bitrate for stereo input. An `AnalyserNode` on the mic drives the live level meter. Pause
   and resume are supported; a pause-aware clock tracks the recorded position.
 - **Stamping:** the clip id is created when recording starts. Every stroke begun while
   recording gets `audio: { clipId, offsetMs }`; its points' `t` adds the time within the
@@ -194,8 +219,10 @@ recording starts, so strokes can be stamped before the audio is saved.
 
 ## Known limitations
 
-- Notes stay on the device (IndexedDB). There is no sync or cloud backup; export PDFs to
-  keep copies. Clearing Safari website data deletes them.
+- Notes stay on the device (IndexedDB). There is no automatic sync; use Back up regularly.
+  Clearing Safari website data or deleting the Home Screen app deletes them.
+- Each backup part (~100 MB) is built in memory, so backing up needs that much free
+  memory at a time, not the whole library's size.
 - Undo history lasts for one editing session (it isn't saved).
 - Typed text, shapes, images and stickers aren't supported; this is an ink-first app.
 - PDF forms, links and annotations made in other apps are shown (flattened by pdf.js)

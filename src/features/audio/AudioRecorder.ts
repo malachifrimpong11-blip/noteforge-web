@@ -58,6 +58,22 @@ export function reasonForMediaError(e: unknown): RecorderErrorReason {
   }
 }
 
+/**
+ * Speech-quality bitrate: clear voice at roughly 20 MB per hour, about half of
+ * the browsers' music-oriented defaults. Browsers that ignore it still record.
+ */
+export const SPEECH_BITS_PER_SECOND = 48_000;
+
+export function recorderOptions(mimeType: string): MediaRecorderOptions {
+  return {
+    ...(mimeType ? { mimeType } : {}),
+    audioBitsPerSecond: SPEECH_BITS_PER_SECOND,
+  };
+}
+
+/** Approximate storage per hour of recording at the speech bitrate, in bytes. */
+export const BYTES_PER_RECORDED_HOUR = (SPEECH_BITS_PER_SECOND / 8) * 3600;
+
 export interface RecordingResult {
   blob: Blob;
   mimeType: string;
@@ -102,7 +118,8 @@ export class AudioRecorder {
 
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        // Mono speech: lectures don't need stereo, and it halves the data before encoding.
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: { ideal: 1 } },
       });
     } catch (e) {
       throw recorderError(reasonForMediaError(e));
@@ -110,7 +127,7 @@ export class AudioRecorder {
 
     try {
       const mime = pickRecorderMimeType((t) => MediaRecorder.isTypeSupported(t));
-      this.recorder = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
+      this.recorder = new MediaRecorder(this.stream, recorderOptions(mime));
       this.mimeType = this.recorder.mimeType || mime || 'audio/webm';
       this.recorder.ondataavailable = (e) => {
         if (e.data.size === 0) return;

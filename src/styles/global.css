@@ -408,3 +408,11 @@ h2 {
   transform: translateX(-50%);
   white-space: nowrap;
 }
+
+.error-text {
+  color: var(--danger);
+}
+
+.danger-text {
+  color: var(--danger);
+}

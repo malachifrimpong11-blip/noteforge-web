@@ -614,3 +614,71 @@
 .cover__badge--image {
   color: #30a46c;
 }
+
+/* ---- Backup -------------------------------------------------------------- */
+
+.backup-card {
+  margin: 4px 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 55%);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.backup-card--due {
+  background: #fff4e0;
+  color: #8a5300;
+}
+
+.backup-card__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.backup-card__hint {
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+
+.backup-card__actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.backup-card__actions .btn {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.backup-parts {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.backup-parts__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 12px;
+  background: rgb(31 36 48 / 4%);
+}
+
+.backup-parts__done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+  color: #30a46c;
+  font-weight: 600;
+}

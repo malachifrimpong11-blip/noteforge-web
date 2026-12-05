@@ -9,8 +9,10 @@ class FakeMediaRecorder extends EventTarget {
   mimeType: string;
   ondataavailable: ((e: { data: Blob }) => void) | null = null;
   private n = 0;
-  constructor(_stream: MediaStream, opts?: { mimeType?: string }) {
+  static lastOptions: MediaRecorderOptions | undefined;
+  constructor(_stream: MediaStream, opts?: MediaRecorderOptions) {
     super();
+    FakeMediaRecorder.lastOptions = opts;
     this.mimeType = opts?.mimeType ?? '';
   }
   start() {
@@ -58,6 +60,11 @@ describe('AudioRecorder', () => {
     await rec.start();
     expect(rec.mimeType).toBe('audio/webm;codecs=opus');
     expect(rec.state).toBe('recording');
+    // Speech-quality bitrate and a mono microphone keep recordings small.
+    expect(FakeMediaRecorder.lastOptions).toEqual({ mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 48_000 });
+    const constraints = (navigator.mediaDevices.getUserMedia as unknown as { mock: { calls: [MediaStreamConstraints][] } })
+      .mock.calls[0]![0];
+    expect(constraints.audio).toMatchObject({ channelCount: { ideal: 1 } });
 
     now = 2000;
     rec.flush();

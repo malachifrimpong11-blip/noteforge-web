@@ -257,6 +257,68 @@ describe('Library', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('reminds you to back up, and saves a backup file', async () => {
+    await storage.documents.createNotebook({ title: 'Precious' });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:backup', revokeObjectURL: () => undefined }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      const user = userEvent.setup();
+      render(<App storage={storage} />);
+      expect(await screen.findByText('Never backed up')).toBeTruthy();
+      expect(await screen.findByText(/only on this device/)).toBeTruthy();
+
+      await user.click(screen.getByRole('button', { name: 'Back up' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Back up your library' });
+      // No share sheet in this browser, so it offers a download.
+      await user.click(await within(dialog).findByRole('button', { name: 'Download backup' }));
+      expect(click).toHaveBeenCalled();
+      await waitFor(async () => expect((await storage.settings.get()).lastBackupAt).not.toBeNull());
+      expect(await screen.findByText(/Last backup: just now/)).toBeTruthy();
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('restores notebooks from a backup file', async () => {
+    const other = (await import('../../test/helpers')).testStorage();
+    await other.documents.createNotebook({ title: 'From my old iPad' });
+    const { encodeBackup } = await import('../backup/backupFile');
+    const file = new File([new Uint8Array(encodeBackup(await other.backup.snapshot()))], 'NoteForge backup.noteforge');
+
+    const user = userEvent.setup();
+    render(<App storage={storage} />);
+    await screen.findByText('Your library is empty');
+    await user.upload(screen.getByLabelText('Backup file to restore'), file);
+    const dialog = await screen.findByRole('dialog', { name: 'Restore from backup' });
+    expect(within(dialog).getByText(/1 notebook, 0 files, 0 recordings/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Add to my library' }));
+    expect(await within(await screen.findByRole('list', { name: 'Library items' })).findByText('From my old iPad')).toBeTruthy();
+  });
+
+  it('asks before replacing the library from a backup', async () => {
+    await storage.documents.createNotebook({ title: 'Current' });
+    const other = (await import('../../test/helpers')).testStorage();
+    await other.documents.createNotebook({ title: 'Backed up' });
+    const { encodeBackup } = await import('../backup/backupFile');
+    const file = new File([new Uint8Array(encodeBackup(await other.backup.snapshot()))], 'b.noteforge');
+
+    const user = userEvent.setup();
+    render(<App storage={storage} />);
+    await user.upload(await screen.findByLabelText('Backup file to restore'), file);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace library…' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Replace your library?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Replace library' }));
+    await waitFor(async () => expect((await storage.documents.listAll()).map((d) => d.title)).toEqual(['Backed up']));
+  });
+
+  it('explains when a chosen file is not a backup', async () => {
+    const user = userEvent.setup();
+    render(<App storage={storage} />);
+    await user.upload(await screen.findByLabelText('Backup file to restore'), new File(['hello'], 'notes.txt'));
+    expect(await screen.findByText(/isn’t a NoteForge backup/)).toBeTruthy();
+  });
+
   it('shows a not-found state for a deleted folder link', async () => {
     window.history.replaceState(null, '', '#/folder/gone');
     render(<App storage={storage} />);

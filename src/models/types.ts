@@ -195,4 +195,6 @@ export interface AppSettings {
   libraryView: 'grid' | 'list';
   colorPresets: string[];
   toolPresets: Record<InkTool, ToolPreset>;
+  /** When the library was last saved to a backup file (epoch ms), or null if never. */
+  lastBackupAt: EpochMs | null;
 }

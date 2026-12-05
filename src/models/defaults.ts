@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   libraryView: 'grid',
   colorPresets: DEFAULT_COLOR_PRESETS,
+  lastBackupAt: null,
   toolPresets: {
     pen: { tool: 'pen', color: '#1f2430', width: 2.2 },
     monoline: { tool: 'monoline', color: '#3b6ef5', width: 3 },

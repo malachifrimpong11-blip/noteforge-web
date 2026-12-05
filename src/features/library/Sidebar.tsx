@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { isStandalone } from '../../app/pwa';
 import type { LibrarySection } from '../../app/router';
 import { formatBytes, usageRatio, useStorageStatus } from '../../app/storageEstimate';
+import { BackupSection } from '../backup/BackupSection';
 import type { Folder, Id, NoteDocument } from '../../models/types';
 import { Icon } from '../../ui/Icon';
 import { buildFolderTree, folderPath, tagCounts, type FolderNode } from './selectors';
@@ -164,6 +165,11 @@ export function Sidebar({ section, folders, documents, onNavigate, onNewFolder }
           </ul>
         </>
       )}
+
+      <div className="sidebar__heading">
+        <span>Backup</span>
+      </div>
+      <BackupSection documentCount={documents.length} />
 
       {storage && (
         <div className="sidebar__storage">
