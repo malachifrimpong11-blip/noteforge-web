@@ -27,6 +27,9 @@ rm -rf .git
 git init -q -b gh-pages
 git add -A
 git -c user.name="$NAME" -c user.email="$EMAIL" commit -q -m "Deploy NoteForge (${SOURCE_COMMIT})"
-git push -f -q "$REMOTE_URL" gh-pages
+# Reuse the project's own git login settings (e.g. a repo-local GitHub CLI helper).
+CRED=()
+while IFS= read -r helper; do CRED+=(-c "credential.helper=$helper"); done < <(git -C .. config --local --get-all credential.helper || true)
+git ${CRED[@]+"${CRED[@]}"} push -f -q "$REMOTE_URL" gh-pages
 rm -rf .git
 echo "Published. GitHub Pages updates within a minute or two."
