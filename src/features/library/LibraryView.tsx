@@ -10,7 +10,7 @@ import { ActionMenu, type MenuAction } from '../../ui/ActionMenu';
 import { ConfirmDialog, PromptDialog } from '../../ui/dialogs';
 import { Icon } from '../../ui/Icon';
 import { prepareFile, UPLOAD_ACCEPT } from '../files/prepareFile';
-import { downloadBlob } from '../pdf/download';
+import { SaveFileDialog, type SaveJob } from '../../ui/SaveFileDialog';
 import { ItemCollection } from './ItemCollection';
 import { MoveDialog } from './MoveDialog';
 import { NewNotebookDialog } from './NewNotebookDialog';
@@ -159,12 +159,16 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
     },
   };
 
+  const [saveJob, setSaveJob] = useState<SaveJob | null>(null);
   const downloadOriginal = (doc: NoteDocument) =>
-    void run(async () => {
-      const [file] = await storage.files.listForDocument(doc.id);
-      if (!file) throw new Error('No original file is stored for this document.');
-      const original = await storage.files.getOriginal(file.kind, file.id);
-      downloadBlob(original.blob, original.fileName);
+    setSaveJob({
+      title: 'Original file',
+      prepare: async () => {
+        const [file] = await storage.files.listForDocument(doc.id);
+        if (!file) throw new Error('No original file is stored for this document.');
+        const original = await storage.files.getOriginal(file.kind, file.id);
+        return new File([original.blob], original.fileName, { type: original.blob.type });
+      },
     });
 
   const documentActions = (doc: NoteDocument): MenuAction[] => [
@@ -173,7 +177,7 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
     { label: 'Tags', icon: 'tag', onSelect: () => setDialog({ kind: 'tags', doc }) },
     { label: 'Move', icon: 'move', onSelect: () => setDialog({ kind: 'move-document', doc }) },
     ...(doc.kind !== 'notebook'
-      ? [{ label: 'Download original', icon: 'import' as const, onSelect: () => downloadOriginal(doc) }]
+      ? [{ label: 'Save original file', icon: 'import' as const, onSelect: () => downloadOriginal(doc) }]
       : []),
     {
       label: 'Duplicate',
@@ -340,6 +344,7 @@ export function LibraryView({ section, onNavigate, onOpenDocument }: LibraryView
         </div>
       </main>
 
+      {saveJob && <SaveFileDialog job={saveJob} onClose={() => setSaveJob(null)} />}
       {menu && (
         <ActionMenu
           anchor={menu.anchor}

@@ -9,7 +9,8 @@ import { Icon } from '../../ui/Icon';
 import { PlaybackBar, RecordingBar } from '../audio/AudioBars';
 import { audioStrokeAt } from '../audio/sync';
 import { useAudioSession } from '../audio/useAudioSession';
-import { downloadBlob, safeFileName } from '../pdf/download';
+import { safeFileName } from '../pdf/download';
+import { SaveFileDialog, type SaveJob } from '../../ui/SaveFileDialog';
 import { renderPagePng } from '../pdf/exportPng';
 import { PdfPageRenderer } from '../pdf/PdfPageRenderer';
 import { combineProviders, ImageCache } from '../files/ImageCache';
@@ -248,56 +249,69 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
 
   // ---- export -----------------------------------------------------------------
 
-  const exportPdf = () =>
-    void run(async () => {
-      const engine = engineRef.current;
-      if (!engine) return;
-      show('Preparing PDF…');
-      const { exportDocumentPdf } = await import('../pdf/exportPdf');
-      const bytes = await exportDocumentPdf({
-        title: doc.title,
-        pages: pageList,
-        strokesByPage: new Map(pageList.map((p) => [p.id, engine.getStrokes(p.id)])),
-        loadPdf: (pdfId) => storage.pdfs.getData(pdfId),
-        rasterize: async (page, scale) => {
-          const renderer = pdfRendererRef.current;
-          if (!renderer) throw new Error('PDF renderer not ready');
-          return canvasToBytes(await renderer.renderPage(page, scale), 'png');
-        },
-        loadImage: async (imageId) => {
-          const cache = imageCacheRef.current;
-          if (!cache) throw new Error('Images not ready');
-          const asset = await storage.files.getImage(imageId);
-          // Keep PNG/GIF as PNG (sharp edges, transparency); photos as JPEG to keep files small.
-          const format = /png|gif|bmp/.test(asset.mimeType) ? 'png' : 'jpg';
-          return { bytes: await canvasToBytes(await cache.get(imageId), format), format };
-        },
-      });
-      downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), safeFileName(doc.title, 'pdf'));
-    }, 'PDF exported');
+  // Each export builds a File, then the Save dialog hands it to the iPad share sheet.
+  const [saveJob, setSaveJob] = useState<SaveJob | null>(null);
 
-  const exportPagePng = () =>
-    void run(async () => {
-      const engine = engineRef.current;
-      const page = pageList[currentIndex];
-      if (!engine || !page) return;
-      const scale = 3;
-      let background: HTMLCanvasElement | null = null;
-      if (page.background.kind === 'pdf' && pdfRendererRef.current) background = await pdfRendererRef.current.renderPage(page, scale);
-      if (page.background.kind === 'image' && imageCacheRef.current) background = await imageCacheRef.current.get(page.background.imageId);
-      const blob = await renderPagePng(page, engine.getStrokes(page.id), scale, background);
-      downloadBlob(blob, safeFileName(`${doc.title} - page ${currentIndex + 1}`, 'png'));
-    }, 'Page exported');
+  const exportPdf = () =>
+    setSaveJob({
+      title: 'Export as PDF',
+      prepare: async () => {
+        const engine = engineRef.current;
+        if (!engine) throw new Error('The notebook isn’t ready yet.');
+        const { exportDocumentPdf } = await import('../pdf/exportPdf');
+        const bytes = await exportDocumentPdf({
+          title: doc.title,
+          pages: pageList,
+          strokesByPage: new Map(pageList.map((p) => [p.id, engine.getStrokes(p.id)])),
+          loadPdf: (pdfId) => storage.pdfs.getData(pdfId),
+          rasterize: async (page, scale) => {
+            const renderer = pdfRendererRef.current;
+            if (!renderer) throw new Error('PDF renderer not ready');
+            return canvasToBytes(await renderer.renderPage(page, scale), 'png');
+          },
+          loadImage: async (imageId) => {
+            const cache = imageCacheRef.current;
+            if (!cache) throw new Error('Images not ready');
+            const asset = await storage.files.getImage(imageId);
+            // Keep PNG/GIF as PNG (sharp edges, transparency); photos as JPEG to keep files small.
+            const format = /png|gif|bmp/.test(asset.mimeType) ? 'png' : 'jpg';
+            return { bytes: await canvasToBytes(await cache.get(imageId), format), format };
+          },
+        });
+        return new File([new Uint8Array(bytes)], safeFileName(doc.title, 'pdf'), { type: 'application/pdf' });
+      },
+    });
+
+  const exportPagePng = () => {
+    const page = pageList[currentIndex];
+    const pageNumber = currentIndex + 1;
+    setSaveJob({
+      title: `Export page ${pageNumber} as PNG`,
+      prepare: async () => {
+        const engine = engineRef.current;
+        if (!engine || !page) throw new Error('The page isn’t ready yet.');
+        const scale = 3;
+        let background: HTMLCanvasElement | null = null;
+        if (page.background.kind === 'pdf' && pdfRendererRef.current) background = await pdfRendererRef.current.renderPage(page, scale);
+        if (page.background.kind === 'image' && imageCacheRef.current) background = await imageCacheRef.current.get(page.background.imageId);
+        const blob = await renderPagePng(page, engine.getStrokes(page.id), scale, background);
+        return new File([blob], safeFileName(`${doc.title} - page ${pageNumber}`, 'png'), { type: 'image/png' });
+      },
+    });
+  };
 
   const openExportMenu = (anchor: HTMLElement) => {
     setExportAnchor(anchor);
     void storage.files.listForDocument(doc.id).then(setOriginals);
   };
 
-  const downloadOriginal = (file: { id: Id; kind: 'pdf' | 'image' }) =>
-    void run(async () => {
-      const original = await storage.files.getOriginal(file.kind, file.id);
-      downloadBlob(original.blob, original.fileName);
+  const downloadOriginal = (file: { id: Id; kind: 'pdf' | 'image'; fileName: string }) =>
+    setSaveJob({
+      title: 'Original file',
+      prepare: async () => {
+        const original = await storage.files.getOriginal(file.kind, file.id);
+        return new File([original.blob], original.fileName, { type: original.blob.type });
+      },
     });
 
   // Ink-to-audio: with "Tap ink to jump" on, tapping linked ink plays from when it was written.
@@ -539,13 +553,14 @@ function Editor({ doc, pages, settings, onBack }: EditorProps) {
             { label: 'Export as PDF', icon: 'pdf', onSelect: exportPdf },
             { label: `Export page ${currentIndex + 1} as PNG`, icon: 'export', onSelect: exportPagePng },
             ...originals.map((f) => ({
-              label: `Download original: ${f.fileName}`,
+              label: `Save original: ${f.fileName}`,
               icon: 'import' as const,
               onSelect: () => downloadOriginal(f),
             })),
           ]}
         />
       )}
+      {saveJob && <SaveFileDialog job={saveJob} onClose={() => setSaveJob(null)} />}
       {addAnchor && (
         <ActionMenu
           anchor={addAnchor}

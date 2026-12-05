@@ -214,7 +214,7 @@ describe('Library', () => {
 
     // Uploaded documents offer their original file back.
     await user.click(screen.getByRole('button', { name: 'More actions for Diagram' }));
-    expect(screen.getByRole('menuitem', { name: 'Download original' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Save original file' })).toBeTruthy();
   });
 
   it('shows an upload prompt when there are no files yet', async () => {

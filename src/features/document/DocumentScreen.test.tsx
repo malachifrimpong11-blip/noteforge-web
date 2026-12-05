@@ -135,6 +135,27 @@ describe('Document editor: files and note pages', () => {
   });
 });
 
+describe('Document editor export', () => {
+  it('exports the notebook as a PDF and hands it to the share sheet', async () => {
+    const share = vi.fn(async () => undefined);
+    Object.assign(navigator, { canShare: () => true, share });
+    try {
+      await openNotebook('Biology notes');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Export as PDF' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Export as PDF' });
+      await user.click(await within(dialog).findByRole('button', { name: 'Save to Files…' }, { timeout: 5000 }));
+      const file = (share.mock.calls[0] as unknown as [ShareData])[0].files![0]!;
+      expect([file.name, file.type]).toEqual(['Biology notes.pdf', 'application/pdf']);
+      expect(new TextDecoder().decode((await file.arrayBuffer()).slice(0, 5))).toBe('%PDF-');
+    } finally {
+      delete (navigator as { share?: unknown }).share;
+      delete (navigator as { canShare?: unknown }).canShare;
+    }
+  });
+});
+
 describe('Document editor audio', () => {
   it('explains when this browser cannot record, and stays idle', async () => {
     Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
